@@ -143,6 +143,7 @@ export async function computeSpacingScale(inspection) {
   const customs = new Set();
   for (const px of observedPx) {
     const result = snapToCanonical(px, baseUnit);
+    if (!result) continue;
     if (result.canonical !== null) {
       tokenCounts[result.canonical] = (tokenCounts[result.canonical] || 0) + 1;
     } else if (result.custom !== null) {

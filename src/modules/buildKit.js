@@ -193,14 +193,15 @@ function clientBriefBlock(brief) {
   return L.filter((x) => x !== null).join("\n");
 }
 
-export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null }) {
+export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, hasLocalAssets = false }) {
   const d = fingerprint.viewports.desktop || Object.values(fingerprint.viewports)[0];
   const m = fingerprint.viewports.mobile || null;
   const libs = Object.entries(d.libs || {}).filter(([, v]) => v).map(([k]) => k);
   const stack = [];
   if (libs.includes("gsap") || d.motion?.scrubs?.length || d.motion?.pins?.length) stack.push("GSAP + ScrollTrigger para scrub, pins y timelines");
   if (d.effects?.smoothScroll) stack.push("Lenis para el scroll suavizado (la referencia lo usa)");
-  if (libs.includes("three") || d.effects?.canvas) stack.push("Three.js / WebGL para los canvas (recrea la intención visual; el shader exacto no es extraíble)");
+  if (libs.includes("three")) stack.push("Three.js / WebGL para los canvas 3D (recrea la intención visual; el shader exacto no es extraíble)");
+  else if (d.effects?.canvas) stack.push("Canvas HTML5 2D (o WebGL ligero) para el lienzo interactivo detectado");
   if (!stack.length) stack.push("CSS + IntersectionObserver bastan: la referencia no usa librerías de animación");
   const colors = d.color || {};
   const L = [];
@@ -208,7 +209,9 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null }
   L.push(`# Encargo: sitio para «${niche}» con el sistema visual de ${url}`, "");
   L.push("Eres un desarrollador front-end sénior especializado en sitios de nivel Awwwards. Vas a construir un sitio NUEVO para el nicho indicado que reproduzca el sistema visual y de movimiento de la referencia: mismas proporciones, ritmo, tipografía, color, animaciones, scroll y hovers. Todos los valores de este documento fueron MEDIDOS en un navegador real; no los sustituyas por valores «parecidos».", "");
   L.push("## Reglas", "");
-  L.push("1. **Fuente de verdad:** `spec.json` (medidas exactas), `screenshots/` (una captura por sección, escritorio y móvil) y `assets/` (imágenes y fuentes descargadas localmente, con rutas relativas funcionales). Este documento es su resumen legible; si no tienes acceso a los archivos, trabaja solo con él.");
+  L.push(hasLocalAssets
+    ? "1. **Fuente de verdad:** `spec.json` (medidas exactas), `screenshots/` (una captura por sección, escritorio y móvil) y `assets/` (fuentes/recursos descargados localmente como referencia técnica). Este documento es su resumen legible; si no tienes acceso a los archivos, trabaja solo con él."
+    : "1. **Fuente de verdad:** `spec.json` (medidas exactas) y `screenshots/` (una captura por sección, escritorio y móvil). Este documento es su resumen legible; si no tienes acceso a los archivos, trabaja solo con él.");
   L.push("2. **Qué se conserva (intocable):** estructura y orden de secciones, alturas, el plano de cada sección (posición y tamaño de cada elemento), escala tipográfica, paleta, radios, efectos, cada animación (propiedades, duración, retardo, easing), comportamiento de scroll (pins, parallax, horizontal) y hovers.");
   L.push("   **El nicho no cambia el diseño.** No adaptes colores, tipografías, formas, espaciados ni animaciones al sector, a la marca del cliente ni a lo que «pegaría» con el negocio: es el contenido el que se adapta al diseño medido, nunca al revés. Ante la duda entre el nicho y una medida, gana la medida.");
   L.push(`3. **Qué se sustituye:** todo el texto, imágenes, logos y nombres. Escribe contenido original para «${niche}» que ocupe aproximadamente el mismo espacio (mismo número de líneas en titulares, misma cantidad de tarjetas/elementos). No copies copy ni assets de la referencia.`);
@@ -239,9 +242,10 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null }
     L.push("");
   }
   // Tipografía fluida (clamp/vw/rem) para responsive total.
-  if (d.type?.fluidScale?.rules?.length) {
+  const fluidRules = d.type?.fluidScale?.rules || d.fluidScale?.rules || [];
+  if (fluidRules.length) {
     L.push("### Tipografía fluida (replicar exactamente para responsive)");
-    for (const r of d.type.fluidScale.rules.slice(0, 12)) {
+    for (const r of fluidRules.slice(0, 12)) {
       L.push(`- \`${r.selector}\` → font-size: ${r.fluid}`);
     }
     L.push("");
@@ -326,7 +330,22 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null }
 export async function writeKit({ runPath, fingerprint, niche, url, clientBrief = null, legacyBrief = null }) {
   const kitPath = join(runPath, KIT_DIR);
   await mkdir(kitPath, { recursive: true });
-  const prompt = composeKitPrompt({ fingerprint, niche, url, clientBrief });
+  // Comprobar primero si hay assets descargados para que la Regla 1 sea fiel.
+  let hasLocalAssets = false;
+  try {
+    const assetsSrc = join(runPath, "assets");
+    for (const dir of ["images", "fonts"]) {
+      try {
+        const files = await readdir(join(assetsSrc, dir));
+        if (files.length) {
+          hasLocalAssets = true;
+          await mkdir(join(kitPath, "assets", dir), { recursive: true });
+          await Promise.all(files.map((f) => copyFile(join(assetsSrc, dir, f), join(kitPath, "assets", dir, f))));
+        }
+      } catch { /* sin esa subcarpeta */ }
+    }
+  } catch { /* sin assets descargados */ }
+  const prompt = composeKitPrompt({ fingerprint, niche, url, clientBrief, hasLocalAssets });
   const spec = toSpec(fingerprint, { niche, generator: "WebADN" });
   await Promise.all([
     writeFile(join(kitPath, "PROMPT.md"), prompt),
@@ -343,25 +362,6 @@ export async function writeKit({ runPath, fingerprint, niche, url, clientBrief =
       await Promise.all(shots.map((f) => copyFile(join(src, f), join(kitPath, "screenshots", f))));
     }
   } catch { /* sin capturas */ }
-  // Assets descargados (imágenes/fuentes locales) para que el agente use rutas
-  // locales funcionales en vez de inventar URLs externas rotas.
-  try {
-    const assetsSrc = join(runPath, "assets");
-    const assets = await readdir(assetsSrc);
-    if (assets.length) {
-      await mkdir(join(kitPath, "assets"), { recursive: true });
-      for (const dir of ["images", "fonts"]) {
-        const d = join(assetsSrc, dir);
-        try {
-          const files = await readdir(d);
-          if (files.length) {
-            await mkdir(join(kitPath, "assets", dir), { recursive: true });
-            await Promise.all(files.map((f) => copyFile(join(d, f), join(kitPath, "assets", dir, f))));
-          }
-        } catch { /* sin esa subcarpeta */ }
-      }
-    }
-  } catch { /* sin assets descargados */ }
   return { kitPath, prompt, promptPath: join(kitPath, "PROMPT.md") };
 }
 

@@ -19,7 +19,9 @@ export async function sampleMotionTimeline(page, preset = "standard") {
   const samples = [];
 
   for (const scrollY of scrollPositions) {
-    await page.evaluate((y) => window.scrollTo(0, y), scrollY);
+    await page.evaluate((y) => {
+      try { window.scrollTo({ top: y, left: 0, behavior: "instant" }); } catch { window.scrollTo(0, y); }
+    }, scrollY);
     await page.waitForTimeout(80);
 
     const snapshot = await page.evaluate((candidateSelectors) => {

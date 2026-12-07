@@ -11,6 +11,7 @@
 
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 
 // Máximo de imágenes que enviamos a visión (control de costo/latencia).
 const MAX_VISION_IMAGES = 5;
@@ -19,12 +20,12 @@ const MAX_VISION_IMAGES = 5;
 const MAX_IMAGE_BYTES = 2_000_000;
 
 export async function interpretEvidence({ evidence, niche, knowledgeMatrix, screenshotsPath = null }) {
-  const apiKey = process.env.ANTHROPIC_API_KEY || process.env.OPENROUTER_API_KEY;
+  const apiKey = process.env.ANTHROPIC_API_KEY || process.env.OPENROUTER_API_KEY || process.env.GEMINI_API_KEY;
 
   if (!apiKey) {
     return {
       used: false,
-      reason: "No API key configured (ANTHROPIC_API_KEY or OPENROUTER_API_KEY)",
+      reason: "No API key configured (ANTHROPIC_API_KEY, OPENROUTER_API_KEY, or GEMINI_API_KEY)",
       interpretation: null,
       confidence: 0,
       gaps: [],
@@ -32,88 +33,105 @@ export async function interpretEvidence({ evidence, niche, knowledgeMatrix, scre
     };
   }
 
-  const useOpenRouter = !!process.env.OPENROUTER_API_KEY && !process.env.ANTHROPIC_API_KEY;
+  const useAnthropic = Boolean(process.env.ANTHROPIC_API_KEY);
+  const useOpenRouter = !useAnthropic && Boolean(process.env.OPENROUTER_API_KEY);
+  const useGemini = !useAnthropic && !useOpenRouter && Boolean(process.env.GEMINI_API_KEY);
   const evidenceSummary = buildEvidenceSummary(evidence, knowledgeMatrix);
 
   // --- FASE 1B: capturar screenshots para análisis visual multimodal ---
-  // Solo Claude nativo (Anthropic directo) soporta visión fiable aquí; OpenRouter
-  // también lo soporta vía el mismo esquema de messages pero mantemos path simple.
   let visionImages = [];
-  let visualDescription = null;
   if (screenshotsPath) {
     visionImages = await selectKeyScreenshots(screenshotsPath);
   }
 
   const prompt = buildInterpretationPrompt(evidenceSummary, niche, visionImages.length > 0);
+  const systemMsg = "Eres un arquitecto senior de experiencias web premium especializado en ingeniería inversa de sitios web de referencia. Analizas capturas para extraer el ADN visual exacto.";
 
   try {
-    const headers = { "Content-Type": "application/json" };
+    let rawContent = "";
+    let usedModel = "claude-sonnet-4-20250514";
 
-    let body;
-    if (useOpenRouter) {
-      headers["Authorization"] = `Bearer ${apiKey}`;
-      headers["HTTP-Referer"] = "https://github.com/premium-extractor";
-      headers["X-Title"] = "Premium Extractor";
-      const content = [{ type: "text", text: prompt }];
+    if (useGemini) {
+      usedModel = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+      const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+      const model = genAI.getGenerativeModel({ model: usedModel, systemInstruction: systemMsg });
+      const parts = [];
       for (const img of visionImages) {
-        content.push({ type: "image_url", image_url: { url: `data:${img.mediaType};base64,${img.data}` } });
+        parts.push({ text: `[Screenshot: ${img.name}]` });
+        parts.push({ inlineData: { mimeType: img.mediaType, data: img.data } });
       }
-      body = {
-        model: process.env.OPENROUTER_MODEL || "anthropic/claude-sonnet-4-20250514",
-        messages: [{ role: "user", content }],
-        max_tokens: 3000,
-        temperature: 0.3
-      };
+      parts.push({ text: prompt });
+      const res = await model.generateContent(parts);
+      rawContent = res.response.text() || "";
     } else {
-      headers["x-api-key"] = apiKey;
-      headers["anthropic-version"] = "2023-06-01";
-      const content = [{ type: "text", text: prompt }];
-      for (const img of visionImages) {
-        content.push({
-          type: "image",
-          source: { type: "base64", media_type: img.mediaType, data: img.data }
-        });
+      const headers = { "Content-Type": "application/json" };
+
+      let body;
+      if (useOpenRouter) {
+        usedModel = process.env.OPENROUTER_MODEL || "anthropic/claude-sonnet-4-20250514";
+        headers["Authorization"] = `Bearer ${apiKey}`;
+        headers["HTTP-Referer"] = "https://github.com/premium-extractor";
+        headers["X-Title"] = "Premium Extractor";
+        const content = [{ type: "text", text: prompt }];
+        for (const img of visionImages) {
+          content.push({ type: "image_url", image_url: { url: `data:${img.mediaType};base64,${img.data}` } });
+        }
+        body = {
+          model: usedModel,
+          messages: [{ role: "user", content }],
+          max_tokens: 3000,
+          temperature: 0.3
+        };
+      } else {
+        headers["x-api-key"] = apiKey;
+        headers["anthropic-version"] = "2023-06-01";
+        const content = [{ type: "text", text: prompt }];
+        for (const img of visionImages) {
+          content.push({
+            type: "image",
+            source: { type: "base64", media_type: img.mediaType, data: img.data }
+          });
+        }
+        body = {
+          model: usedModel,
+          max_tokens: 3000,
+          system: systemMsg,
+          messages: [{ role: "user", content }]
+        };
       }
-      body = {
-        model: "claude-sonnet-4-20250514",
-        max_tokens: 3000,
-        system: "Eres un arquitecto senior de experiencias web premium especializado en ingeniería inversa de sitios web de referencia. Analizas capturas para extraer el ADN visual exacto.",
-        messages: [{ role: "user", content }]
-      };
-    }
 
-    const endpoint = useOpenRouter
-      ? "https://openrouter.ai/api/v1/chat/completions"
-      : "https://api.anthropic.com/v1/messages";
+      const endpoint = useOpenRouter
+        ? "https://openrouter.ai/api/v1/chat/completions"
+        : "https://api.anthropic.com/v1/messages";
 
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(45000)
-    });
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(45000)
+      });
 
-    if (!response.ok) {
-      const errorText = await response.text().catch(() => "Unknown error");
-      return {
-        used: false,
-        reason: `API error ${response.status}: ${errorText}`,
-        interpretation: null,
-        confidence: 0,
-        gaps: [],
-        visualDescription: null
-      };
-    }
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => "Unknown error");
+        return {
+          used: false,
+          reason: `API error ${response.status}: ${errorText}`,
+          interpretation: null,
+          confidence: 0,
+          gaps: [],
+          visualDescription: null
+        };
+      }
 
-    const data = await response.json();
+      const data = await response.json();
 
-    let rawContent;
-    if (useOpenRouter) {
-      rawContent = data.choices?.[0]?.message?.content || "";
-    } else {
-      rawContent = data.content?.find(c => c.type === "text")?.text ||
-                   data.content?.[0]?.text ||
-                   "";
+      if (useOpenRouter) {
+        rawContent = data.choices?.[0]?.message?.content || "";
+      } else {
+        rawContent = data.content?.find(c => c.type === "text")?.text ||
+                     data.content?.[0]?.text ||
+                     "";
+      }
     }
 
     if (!rawContent) {
@@ -132,10 +150,8 @@ export async function interpretEvidence({ evidence, niche, knowledgeMatrix, scre
 
     return {
       used: true,
-      provider: useOpenRouter ? "openrouter" : "anthropic",
-      model: useOpenRouter
-        ? (process.env.OPENROUTER_MODEL || "unknown")
-        : "claude-sonnet-4-20250514",
+      provider: useGemini ? "gemini" : useOpenRouter ? "openrouter" : "anthropic",
+      model: usedModel,
       multimodal: visionImages.length > 0,
       visionImageCount: visionImages.length,
       ...parsed

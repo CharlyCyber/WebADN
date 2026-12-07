@@ -7,15 +7,15 @@ import { isHostPublic } from "../support/urlSafety.js";
 // estar rotas o bloqueadas. Se desactiva solo con WEBADN_NO_DOWNLOAD_ASSETS=1
 // o --no-download-assets. (Antes solo se activaba con --download-binaries, así
 // que nunca se descargaban y los agentes inventaban URLs muertas.)
-const shouldDownloadBinaries = !(
+const defaultShouldDownload = () => !(
   process.env.WEBADN_NO_DOWNLOAD_ASSETS === "1" ||
   process.argv.includes("--no-download-assets")
 );
 
-export async function downloadLocalAssets(assets, downloadPath, onProgress) {
+export async function downloadLocalAssets(assets, downloadPath, onProgress, enabled = defaultShouldDownload()) {
   const downloaded = { images: [], fonts: [] };
 
-  if (!shouldDownloadBinaries) {
+  if (!enabled) {
     return downloaded;
   }
 

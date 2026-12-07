@@ -1,25 +1,75 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import { decodePng } from "./colorQuantizer.js";
 import { hideLoadingOverlays } from "./loadingOverlay.js";
 
 const THUMB_W = 96;
 const THUMB_H = 54;
 
-async function generateThumbnail(page) {
-  const oldViewport = page.viewportSize();
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, "ascii");
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+/**
+ * Downscales an already-captured PNG buffer in pure Node.js without resizing
+ * the live browser viewport (resizing to 192×108 triggered ResizeObserver,
+ * broke GSAP ScrollTrigger/WebGL, and caused 90s screenshot timeouts).
+ */
+async function generateThumbnail(rawBuffer) {
   try {
-    await page.setViewportSize({ width: THUMB_W * 2, height: THUMB_H * 2 });
-    await page.waitForTimeout(100);
-    await hideLoadingOverlays(page).catch(() => {});
-    const buf = await page.screenshot({ type: "jpeg", quality: 50, timeout: 5000 });
-    return "data:image/jpeg;base64," + buf.toString("base64");
+    const img = await decodePng(rawBuffer);
+    if (!img || !img.width || !img.height) return null;
+    const { width, height, channels, pixels } = img;
+    const rawScanlines = Buffer.alloc(THUMB_H * (1 + THUMB_W * 3));
+    for (let y = 0; y < THUMB_H; y++) {
+      const sy = Math.min(height - 1, Math.floor((y * height) / THUMB_H));
+      const rowOff = y * (1 + THUMB_W * 3);
+      rawScanlines[rowOff] = 0; // filter: None
+      for (let x = 0; x < THUMB_W; x++) {
+        const sx = Math.min(width - 1, Math.floor((x * width) / THUMB_W));
+        const srcIdx = (sy * width + sx) * channels;
+        const dstIdx = rowOff + 1 + x * 3;
+        rawScanlines[dstIdx] = pixels[srcIdx];
+        rawScanlines[dstIdx + 1] = pixels[srcIdx + 1];
+        rawScanlines[dstIdx + 2] = pixels[srcIdx + 2];
+      }
+    }
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(THUMB_W, 0);
+    ihdr.writeUInt32BE(THUMB_H, 4);
+    ihdr[8] = 8; // bit depth
+    ihdr[9] = 2; // RGB
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      pngChunk("IHDR", ihdr),
+      pngChunk("IDAT", deflateSync(rawScanlines, { level: 6 })),
+      pngChunk("IEND", Buffer.alloc(0)),
+    ]);
+    return "data:image/png;base64," + png.toString("base64");
   } catch {
     return null;
-  } finally {
-    if (oldViewport) {
-      try { await page.setViewportSize(oldViewport); } catch {}
-    }
   }
 }
 
@@ -121,7 +171,7 @@ export async function captureViewportMatrix(page, screenshotsPath, preset = "sta
           totalHeight += distance;
           if (totalHeight >= scrollHeight) {
             clearInterval(timer);
-            window.scrollTo(0, 0);
+            try { window.scrollTo({ top: 0, left: 0, behavior: "instant" }); } catch { window.scrollTo(0, 0); }
             resolve();
           }
         }, 30);
@@ -142,7 +192,9 @@ export async function captureViewportMatrix(page, screenshotsPath, preset = "sta
 
     for (const scrollPercent of scrollPoints) {
       const scrollY = Math.round((scrollPercent / 100) * maxScroll);
-      await page.evaluate((y) => window.scrollTo(0, y), scrollY);
+      await page.evaluate((y) => {
+        try { window.scrollTo({ top: y, left: 0, behavior: "instant" }); } catch { window.scrollTo(0, y); }
+      }, scrollY);
       await page.waitForTimeout(250);
 
       const screenshotName = `${viewport.name}-${String(scrollPercent).padStart(3, "0")}.png`;
@@ -153,7 +205,7 @@ export async function captureViewportMatrix(page, screenshotsPath, preset = "sta
       let thumbnail = null;
       if (raw) {
         try {
-          thumbnail = await generateThumbnail(page);
+          thumbnail = await generateThumbnail(raw);
         } catch {}
       }
 

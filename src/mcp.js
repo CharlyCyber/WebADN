@@ -18,6 +18,8 @@ export const TOOLS = [
         url: { type: "string", description: "URL pública del sitio de referencia" },
         niche: { type: "string", description: "Nicho o tipo de negocio al que se adapta el diseño" },
         preset: { type: "string", enum: ["fast", "standard", "surgical"], description: "Profundidad de medición (por defecto standard)" },
+        quick: { type: "boolean", description: "Modo ligero de una sola pasada (sonda + kit, sin scraper ni descarga de binarios; ahorra ~50% de datos y tiempo)" },
+        download_assets: { type: "boolean", description: "Descargar imágenes/fuentes remotas (por defecto true; pon false para ahorrar datos móviles)" },
         force: { type: "boolean", description: "Ignorar la caché de extracciones recientes" },
       },
       required: ["url", "niche"],
@@ -40,7 +42,20 @@ export const TOOLS = [
 
 export async function callTool(name, args = {}) {
   if (name === "webadn_extract") {
-    const result = await runOrchestrator({ url: args.url, niche: args.niche, preset: args.preset || "standard", force: args.force === true, headless: true, timeoutMs: 60000 });
+    if (args.quick === true) {
+      const { runQuickKit } = await import("./quickKit.js");
+      const r = await runQuickKit({ url: args.url, niche: args.niche, preset: args.preset || "fast", force: args.force === true, timeoutMs: 60000 });
+      return `Kit guardado en: ${r.kitPath} (PROMPT.md, spec.json, fingerprint.json, capturas).\nPara medir el build: webadn_compare con reference="${r.kitPath}".\n\n${r.prompt}`;
+    }
+    const result = await runOrchestrator({
+      url: args.url,
+      niche: args.niche,
+      preset: args.preset || "standard",
+      force: args.force === true,
+      headless: true,
+      timeoutMs: 60000,
+      downloadAssets: typeof args.download_assets === "boolean" ? args.download_assets : undefined,
+    });
     // El mega-brief (result.prompt) contiene la evidencia rica completa: CSS,
     // assets, tipografía fluida, secciones, motion, hovers. El kit.prompt solo
     // cubre la huella de fingerprint. Entregar el mega-brief como default para

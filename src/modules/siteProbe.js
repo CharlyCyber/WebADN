@@ -24,7 +24,7 @@ export const PROBE_VIEWPORTS = {
 };
 
 const DEPTHS = {
-  fast: { dwell: 280, maxDwell: 900, maxStops: 28, hover: 6, shots: 10, intro: 2500 },
+  fast: { dwell: 220, maxDwell: 650, maxStops: 16, hover: 6, shots: 10, intro: 2200 },
   standard: { dwell: 420, maxDwell: 1800, maxStops: 48, hover: 12, shots: 16, intro: 4500 },
   surgical: { dwell: 600, maxDwell: 2800, maxStops: 70, hover: 18, shots: 24, intro: 7000 },
 };
@@ -157,9 +157,12 @@ async function probeViewport(browser, url, name, opts) {
     await page.reload({ waitUntil: "load", timeout: opts.timeoutMs }).catch(() => {});
     await page.evaluate(() => Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 3000))])).catch(() => {});
     progress("Midiendo animación de carga...");
-    await page.waitForTimeout(depth.intro + 300);
-    // Tras el reload el preloader vuelve a aparecer: repetimos la espera.
-    const reLoad = await waitForLoadingOverlays(page, { timeoutMs: depth.intro + 3000 }).catch(() => ({ forced: [] }));
+    const reIntro = firstLoad.forced?.length ? Math.min(depth.intro, 1200) : depth.intro + 300;
+    await page.waitForTimeout(reIntro);
+    // Tras el reload el preloader vuelve a aparecer: si ya sabíamos que se atasca,
+    // lo retiramos con espera mínima en vez de repetir todo el timeout completo.
+    const reWaitMs = firstLoad.forced?.length ? 800 : depth.intro + 3000;
+    const reLoad = await waitForLoadingOverlays(page, { timeoutMs: reWaitMs }).catch(() => ({ forced: [] }));
     if (reLoad.forced?.length) progress("Pantalla de carga bloqueada: ocultándola para medir el contenido...");
     await handleOverlays(page).catch(() => {});
     await hideLoadingOverlays(page).catch(() => {});
@@ -197,7 +200,11 @@ async function probeViewport(browser, url, name, opts) {
       if (!s) continue;
       s.top = t.top; s.height = t.height;
       const plan = await page.evaluate((i) => window.__WADN.blueprint(i), t.index).catch(() => null);
-      if (plan) { s.elements = plan.elements; s.container = plan.container; }
+      if (plan) {
+        s.elements = plan.elements;
+        s.container = plan.container;
+        s.containers = plan.containers;
+      }
       if (sections.length < depth.shots) {
         try {
           // Usamos el rect ACTUAL de la sección (no el top medido a scroll 0):
@@ -225,6 +232,7 @@ async function probeViewport(browser, url, name, opts) {
     await page.evaluate(() => window.__WADN.scrollTo(0));
     await page.waitForTimeout(300);
     const style = await page.evaluate(() => window.__WADN.describeStyle());
+    if (style.fluidScale && style.type && !style.type.fluidScale) style.type.fluidScale = style.fluidScale;
     const fontSources = await page.evaluate(() => window.__WADN.fontSources()).catch(() => null);
     if (fontSources && style.type) style.type.sources = fontSources;
     const motion = analyzeMotion(rawMotion, { vh: vp.height, totalStops: stops.length, sectionCount: sections.length });

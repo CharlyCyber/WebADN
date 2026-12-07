@@ -136,19 +136,37 @@ console.warn('⚠️  AVISO LEGAL: WebADN extrae datos públicos para fines de a
 
 const outputFormat = options.output || "markdown";
 
-runOrchestrator({
-  url: options.url,
-  niche: options.niche,
-  videoPath: options.video,
-  dryRun: options.dryRun,
-  force: options.force,
-  ignoreRobots: options.ignoreRobots,
-  headless: String(options.headless).toLowerCase() !== "false",
-  timeoutMs: Number(options.timeout),
-  preset: options.preset || "standard",
-  cro: options.cro !== false,
-  generate: options.generate === true,
-})
+const execution = options.quick && !options.dryRun
+  ? import("./quickKit.js").then(({ runQuickKit }) => runQuickKit({
+      url: options.url,
+      niche: options.niche,
+      preset: options.preset || "fast",
+      force: options.force,
+      ignoreRobots: options.ignoreRobots,
+      timeoutMs: Number(options.timeout),
+    })).then((r) => ({
+      prompt: r.prompt,
+      artifactPath: r.runPath,
+      kit: { run: r.run, path: r.kitPath, prompt: r.prompt },
+      evidence: null,
+      fidelityScore: null,
+    }))
+  : runOrchestrator({
+      url: options.url,
+      niche: options.niche,
+      videoPath: options.video,
+      dryRun: options.dryRun,
+      force: options.force,
+      ignoreRobots: options.ignoreRobots,
+      headless: String(options.headless).toLowerCase() !== "false",
+      timeoutMs: Number(options.timeout),
+      preset: options.preset || "standard",
+      cro: options.cro !== false,
+      generate: options.generate === true,
+      downloadAssets: options.downloadAssets,
+    });
+
+execution
   .then((result) => {
     const output = formatOutput(result, outputFormat);
     process.stdout.write(output + "\n");
@@ -188,6 +206,7 @@ function parseArgs(args) {
 
     if (arg === "--help" || arg === "-h") parsed.help = true;
     else if (arg === "--dry-run") parsed.dryRun = true;
+    else if (arg === "--quick" || arg === "-q") parsed.quick = true;
     else if (arg === "--force" || arg === "-f") parsed.force = true;
     else if (arg === "--ignore-robots") parsed.ignoreRobots = true;
     else if (arg === "--no-cro") parsed.cro = false;
@@ -199,14 +218,15 @@ function parseArgs(args) {
     else if ((arg === "--output" || arg === "-o") && next) parsed.output = args[++index];
     else if (arg === "--headless" && next) parsed.headless = args[++index];
     else if (arg === "--timeout" && next) parsed.timeout = args[++index];
-    else if (arg === "--download-binaries") parsed.downloadBinaries = true;
+    else if (arg === "--download-binaries") parsed.downloadAssets = true;
+    else if (arg === "--no-download-assets") parsed.downloadAssets = false;
   }
 
   return parsed;
 }
 
 function printHelp() {
-  process.stdout.write("WebADN Surgical Extractor & Context Engine\n\nUsage:\n  node ./src/cli.js --url <url> --niche <niche> [--video <path>] [--dry-run] [--output <format>]\n\nOptions:\n  -u, --url       Reference URL to inspect\n  -n, --niche     Business niche to adapt the design into\n  -v, --video     Optional UI/UX motion reference video\n  -o, --output    Output format: markdown (default, kit prompt), brief (legacy mega-brief), json, html\n      --dry-run   Skip live scraping and use a deterministic local sample\n      --headless  Run browser in headless mode, default true\n      --timeout   Scraper timeout in milliseconds\n      --ignore-robots   Skip robots.txt verification (only if you have owner permission)\n      --force, -f       Ignore recent run cache\n      --download-binaries Enable download of image/font assets (legal warning)\n      --no-cro    Disable CRO block injection (preserve reference section order)\n      --generate  Generate HTML/CSS/JS directly from extracted data (bypass prompt)\n\nSubcommands:\n  compare --ref <url|fingerprint.json|kit|run> --build <url>   Measure a build against the reference (0-100 + fix list)\n  mcp                                                           Start the MCP server (stdio) for Claude Code / Cursor\n  list                                                          List previous runs\n");
+  process.stdout.write("WebADN Surgical Extractor & Context Engine\n\nUsage:\n  node ./src/cli.js --url <url> --niche <niche> [--quick] [--video <path>] [--dry-run] [--output <format>]\n\nOptions:\n  -u, --url       Reference URL to inspect\n  -n, --niche     Business niche to adapt the design into\n  -q, --quick     Single-pass probe + kit only (saves ~50% data, RAM & battery)\n  -v, --video     Optional UI/UX motion reference video\n  -o, --output    Output format: markdown (default, kit prompt), brief (legacy mega-brief), json, html\n      --dry-run   Skip live scraping and use a deterministic local sample\n      --headless  Run browser in headless mode, default true\n      --timeout   Scraper timeout in milliseconds\n      --ignore-robots   Skip robots.txt verification (only if you have owner permission)\n      --force, -f       Ignore recent run cache\n      --download-binaries   Force download of image/font assets\n      --no-download-assets  Skip downloading remote images/fonts (low-bandwidth mode)\n      --no-cro    Disable CRO block injection (preserve reference section order)\n      --generate  Generate HTML/CSS/JS directly from extracted data (bypass prompt)\n\nSubcommands:\n  compare --ref <url|fingerprint.json|kit|run> --build <url>   Measure a build against the reference (0-100 + fix list)\n  mcp                                                           Start the MCP server (stdio) for Claude Code / Cursor\n  list                                                          List previous runs\n");
 }
 
 function formatOutput(result, format) {

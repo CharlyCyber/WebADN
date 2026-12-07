@@ -20,7 +20,7 @@ export async function loadRun(run) {
   const fingerprint = JSON.parse(await readFile(join(runPath, KIT_DIR, "fingerprint.json"), "utf8"));
   let meta = {};
   try { meta = JSON.parse(await readFile(join(runPath, "run.json"), "utf8")); } catch { /* run antiguo */ }
-  return { run, url: meta.url || fingerprint.url, niche: meta.niche || "", generatedAt: meta.generatedAt || fingerprint.capturedAt, prompt, fingerprint };
+  return { run, runPath, kitPath: join(runPath, KIT_DIR), url: meta.url || fingerprint.url, niche: meta.niche || "", generatedAt: meta.generatedAt || fingerprint.capturedAt, prompt, fingerprint };
 }
 
 /**
@@ -105,5 +105,5 @@ export async function runQuickKit(config) {
   await pruneOldRuns(Number(process.env.MAX_RUNS) || 20).catch(() => {});
   await updateRunsIndex();
   log("info", "quickKit", "Kit generado", { run: paths.runName, errors: fingerprint.errors?.length || 0 });
-  return { run: paths.runName, url: config.url, niche, generatedAt, prompt: kit.prompt, fingerprint };
+  return { run: paths.runName, runPath: paths.runPath, kitPath: kit.kitPath, url: config.url, niche, generatedAt, prompt: kit.prompt, fingerprint };
 }

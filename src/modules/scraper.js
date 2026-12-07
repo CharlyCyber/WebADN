@@ -83,7 +83,7 @@ async function preparePageForExtraction(page, onProgress, preset = "standard") {
   await page.waitForTimeout(1500);
 }
 
-export async function inspectUrl({ url, headless = true, timeoutMs = 30000, preset = "standard", screenshotsPath, onProgress, browser: externalBrowser }) {
+export async function inspectUrl({ url, headless = true, timeoutMs = 30000, preset = "standard", screenshotsPath, onProgress, browser: externalBrowser, downloadAssets }) {
   let ownBrowser = false;
   const browser = externalBrowser || (ownBrowser = true, await launchBrowser({ headless }));
 
@@ -444,10 +444,10 @@ if (typeof onProgress === 'function') {
       result.performanceMetrics = { LCP: 0, FID: 0, CLS: 0, FCP: 0, error: cdpErr.message };
     }
 
-    if (result.assets) {
+    if (result.assets && downloadAssets !== false) {
       const assetPath = join(screenshotsPath, "..", "assets");
       try {
-        result.downloadedAssets = await downloadLocalAssets(result.assets, assetPath);
+        result.downloadedAssets = await downloadLocalAssets(result.assets, assetPath, onProgress, downloadAssets);
       } catch (err) {
         result.downloadedAssets = { error: err.message, files: [] };
       }

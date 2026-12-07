@@ -144,7 +144,8 @@ async function runScraper(ctx, config) {
         preset: config.preset || "standard",
         screenshotsPath: paths.screenshotsPath,
         onProgress: config.onProgress,
-        browser: await getBrowser()
+        browser: await getBrowser(),
+        downloadAssets: config.downloadAssets
       });
 
   // Auto-detect complex sites and upgrade to surgical preset
@@ -297,7 +298,7 @@ async function runLlmInterpretation(ctx, config) {
 
   // LLM interpretation
   let llmInterpretation = null;
-  if (process.env.ANTHROPIC_API_KEY || process.env.OPENROUTER_API_KEY) {
+  if (process.env.ANTHROPIC_API_KEY || process.env.OPENROUTER_API_KEY || process.env.GEMINI_API_KEY) {
     config.onProgress?.({ step: "llm-interpret", message: "Interpretando evidencia con IA (visión multimodal)..." });
     try {
       llmInterpretation = await interpretWithLlm({
