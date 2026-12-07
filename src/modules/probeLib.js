@@ -292,6 +292,8 @@ export function probeLib() {
       const base = { index: i, top: Math.round(s.top), height: Math.round(s.height), hVh: rnd(s.height / vh), virtual: !s.el };
       if (!s.el) return { ...base, tag: "virtual", bg: W.bgOf(document.body).color, role: i === 0 ? "hero" : "content", headings: [], counts: {} };
       const el = s.el; const cs = getComputedStyle(el); const bg = W.bgOf(el);
+      const secRect = el.getBoundingClientRect();
+      const secH = secRect.height > 1 ? secRect.height : s.height;
       const texts = textEls(el);
       const colorChars = {}; let chars = 0, maxFont = 0; const heads = []; const blocks = [];
       let firstTop = Infinity, lastBottom = -Infinity;
@@ -303,8 +305,8 @@ export function probeLib() {
         chars += n;
         const fs = parseFloat(tcs.fontSize) || 0;
         if (n >= 2 && fs > maxFont) maxFont = fs;
-        const top = r.top + scrollY;
-        firstTop = Math.min(firstTop, top); lastBottom = Math.max(lastBottom, top + r.height);
+        const relTop = r.top - secRect.top;
+        firstTop = Math.min(firstTop, relTop); lastBottom = Math.max(lastBottom, relTop + r.height);
         const hEl = t.closest("h1,h2,h3,h4,h5,h6");
         if (hEl && !heads.some((h) => h.el === hEl)) {
           const hr = hEl.getBoundingClientRect(); const f = fontOf(hEl, getComputedStyle(hEl));
@@ -317,8 +319,8 @@ export function probeLib() {
       let bgMedia = false;
       for (const m of media) {
         const r = m.getBoundingClientRect();
-        if (m.tagName !== "SVG" && r.width * r.height >= s.height * vw * 0.55) bgMedia = true;
-        if (m.tagName !== "svg") { blocks.push(r); const top = r.top + scrollY; firstTop = Math.min(firstTop, top); lastBottom = Math.max(lastBottom, top + r.height); }
+        if (m.tagName !== "SVG" && r.width * r.height >= secH * vw * 0.55) bgMedia = true;
+        if (m.tagName !== "svg") { blocks.push(r); const relTop = r.top - secRect.top; firstTop = Math.min(firstTop, relTop); lastBottom = Math.max(lastBottom, relTop + r.height); }
       }
       // columnas: máximo de bloques no anidados cortados por una línea horizontal
       let scan = 0;
@@ -349,8 +351,8 @@ export function probeLib() {
         bg: bg.color, bgImage: bg.image, bgMedia, textColor,
         display: cs.display, cols, align: top ? (top.align === "center" || (top.cx > 0.4 && top.cx < 0.6 && top.align !== "left" && top.align !== "start") ? "center" : top.cx > 0.62 ? "right" : "left") : null,
         maxFont: rnd(maxFont, 1), chars,
-        padTop: isFinite(firstTop) ? Math.max(0, Math.round(firstTop - s.top)) : null,
-        padBottom: isFinite(lastBottom) ? Math.max(0, Math.round(s.top + s.height - lastBottom)) : null,
+        padTop: isFinite(firstTop) ? Math.max(0, Math.round(firstTop)) : null,
+        padBottom: isFinite(lastBottom) ? Math.max(0, Math.round(secH - lastBottom)) : null,
         headings: heads.slice(0, 3).map(({ el: _e, cx: _c, ...h }) => h),
         counts: {
           images: el.querySelectorAll("img,picture").length, videos: el.querySelectorAll("video").length,
@@ -383,7 +385,10 @@ export function probeLib() {
   W.scrollTo = (y) => {
     const host = W.scrollHost();
     if (W.isDocHost(host)) {
-      window.scrollTo(0, y);
+      try { window.scrollTo({ top: y, left: 0, behavior: "instant" }); } catch { window.scrollTo(0, y); }
+      if (window.lenis && typeof window.lenis.scrollTo === "function") {
+        try { window.lenis.scrollTo(y, { immediate: true }); } catch {}
+      }
       return window.scrollY;
     }
     host.scrollTop = y;
@@ -411,12 +416,13 @@ export function probeLib() {
     const sec = (W.secs || [])[i];
     if (!sec || !sec.el) return null;
     const vw = innerWidth, root = sec.el, raw = [];
+    const secRect = root.getBoundingClientRect();
     const pct = (px) => rnd((px / vw) * 100, 1);
     const box = (el) => {
       const r = el.getBoundingClientRect();
       if (r.width < 6 || r.height < 6) return null;
       if (r.right < -vw * 0.5 || r.left > vw * 1.5) return null;
-      return { r, x: pct(r.left), w: pct(r.width), y: Math.round(r.top + scrollY - sec.top), h: Math.round(r.height) };
+      return { r, x: pct(r.left), w: pct(r.width), y: Math.round(r.top - secRect.top), h: Math.round(r.height) };
     };
     const radiusOf = (cs, r) => {
       const v = parseFloat(cs.borderTopLeftRadius) || 0;
@@ -537,6 +543,7 @@ export function probeLib() {
         else if (sim(A.x, B.x, 0.8)) { colG.push(B); colI.push(b); }
       }
       const { el: _el, r: _r, ...item } = A;
+      item._el = _el;
       if (rowG.length >= 2 && rowG.length >= colG.length) {
         rowI.forEach((x) => used.add(x));
         rowG.sort((p, q) => p.x - q.x);
@@ -561,7 +568,6 @@ export function probeLib() {
     const inner = raw.filter((e) => e.w < 96 && e.x >= 0 && e.x + e.w <= 100.5);
     const left = inner.length ? Math.min(...inner.map((e) => e.x)) : null;
     const right = inner.length ? Math.max(...inner.map((e) => e.x + e.w)) : null;
-    for (const e of kept) for (const key of Object.keys(e)) if (e[key] === undefined || e[key] === null) delete e[key];
 
     // Contenedores con reglas Flex/Grid: jerarquía de layout que el plano plano
     // no tenía. Capturar display, flexDirection/wrap, justifyContent, alignItems,
@@ -570,7 +576,7 @@ export function probeLib() {
     const containers = [];
     const seenCont = new Set();
     for (const e of kept) {
-      let node = e.el.parentElement;
+      let node = e._el?.parentElement;
       while (node && node !== root) {
         const ncs = getComputedStyle(node);
         if (ncs.display.includes("flex") || ncs.display.includes("grid")) {
@@ -593,10 +599,14 @@ export function probeLib() {
         node = node.parentElement;
       }
     }
+    for (const e of kept) {
+      delete e._el;
+      for (const key of Object.keys(e)) if (e[key] === undefined || e[key] === null) delete e[key];
+    }
 
     return {
       elements: kept,
-      container: left === null ? null : { left: Math.round((left / 100) * vw), right: Math.round((100 - right) / 100) * vw, widthPct: rnd(right - left, 1) },
+      container: left === null ? null : { left: Math.round((left / 100) * vw), right: Math.round(((100 - right) / 100) * vw), widthPct: rnd(right - left, 1) },
       containers: containers.slice(0, 8),
     };
   };
@@ -758,7 +768,7 @@ export function probeLib() {
       barba: !!(window.barba || document.querySelector("[data-barba]")), framerMotion: !!document.querySelector("[data-projection-id],[data-framer-appear-id]"),
     };
     return {
-      type: { roles: typeRoles, families: top(families, 5), sizes: top(sizes, 10).map((s) => ({ px: +s.value, share: s.share })).sort((a, b) => b.px - a.px), display },
+      type: { roles: typeRoles, families: top(families, 5), sizes: top(sizes, 10).map((s) => ({ px: +s.value, share: s.share })).sort((a, b) => b.px - a.px), display, fluidScale },
       color: { pageBg: bodyBg, backgrounds: top(bgs, 6), texts: top(textColors, 6), accents: top(accents, 5) },
       effects: { ...fx, grainOverlay, cursorNone: hcs.cursor === "none" || bcs.cursor === "none", smoothScroll: libs.lenis || libs.locomotive || libs.scrollSmoother,
         cssSmoothScroll: hcs.scrollBehavior === "smooth", radii: Object.entries(radii).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => ({ radius: k, count: n })) },
@@ -775,6 +785,23 @@ export function probeLib() {
   W.pickCandidates = (max = 450) => {
     const vw = innerWidth, vh = innerHeight;
     const picked = []; const seen = new Set();
+    const loopCache = new Map();
+    const isInfiniteLoop = (node) => {
+      if (!node || node === document.body) return false;
+      if (loopCache.has(node)) return loopCache.get(node);
+      const ncs = getComputedStyle(node);
+      let hit = Boolean(ncs.animationName && ncs.animationName !== "none" && String(ncs.animationIterationCount || "").includes("infinite"));
+      if (!hit) {
+        try {
+          hit = node.getAnimations?.().some((a) => a.playState === "running" && a.effect?.getComputedTiming?.().iterations === Infinity) || false;
+        } catch { hit = false; }
+      }
+      if (!hit && node.parentElement && node.parentElement !== document.body) {
+        hit = isInfiniteLoop(node.parentElement);
+      }
+      loopCache.set(node, hit);
+      return hit;
+    };
     const push = (el, kind) => {
       if (seen.has(el) || picked.length >= max) return;
       const cs = getComputedStyle(el); if (cs.display === "none") return;
@@ -782,7 +809,7 @@ export function probeLib() {
       seen.add(el);
       const docTop = r.top + scrollY;
       picked.push({ el, kind, desc: W.desc(el).slice(0, 70), tag: el.tagName.toLowerCase(), docTop: Math.round(docTop), w: Math.round(r.width), h: Math.round(r.height),
-        big: r.height >= vh * 0.4 && r.width >= vw * 0.5, track: (r.height >= vh * 0.4 && r.width >= vw * 0.5) || cs.position === "fixed" || cs.position === "sticky", sec: W.sectionIndexOf(el, docTop + Math.min(r.height / 2, 10)), position: cs.position, stops: [], rects: [] });
+        big: r.height >= vh * 0.4 && r.width >= vw * 0.5, track: (r.height >= vh * 0.4 && r.width >= vw * 0.5) || cs.position === "fixed" || cs.position === "sticky", sec: W.sectionIndexOf(el, docTop + Math.min(r.height / 2, 10)), position: cs.position, loopish: isInfiniteLoop(el), stops: [], rects: [] });
     };
     for (const s of W.secs || []) if (s.el) { push(s.el, "section"); for (const c of s.el.children) { push(c, "block"); for (const g of c.children) push(g, "block"); } }
     document.querySelectorAll("h1,h2,h3,h4").forEach((el) => push(el, "heading"));
@@ -826,7 +853,12 @@ export function probeLib() {
       return { duration: Math.round(+t.duration || 0), delay: Math.round(+t.delay || 0), easing: t.easing === "linear" && a.effect.getKeyframes()[0]?.easing ? a.effect.getKeyframes()[0].easing : t.easing };
     } catch { return null; }
   };
-  const frame = () => new Promise((r) => requestAnimationFrame(() => r(performance.now())));
+  const frame = () => new Promise((r) => {
+    let done = false;
+    const finish = (ts) => { if (!done) { done = true; r(ts); } };
+    requestAnimationFrame(() => finish(performance.now()));
+    setTimeout(() => finish(performance.now()), 80);
+  });
 
   // Una parada: fija el scroll, y muestrea cada frame durante `dwell` ms.
   W.motionStop = async (y, dwell, maxDwell) => {
@@ -860,7 +892,9 @@ export function probeLib() {
       L.c.stops.push({ y: Math.round(y), f: pack(L.first), l: pack(L.last), ts: L.ts === null ? null : Math.round(L.ts), te: L.te === null ? null : Math.round(L.te),
         pts: L.ts === null ? undefined : L.pts, top: Math.round(r.top), left: Math.round(r.left), open: L.te !== null && L.te > t - 70 });
       const st = L.c.stops;
-      L.c.loopish = st.length >= 2 && st.every((x) => x.open);
+      const last = st[st.length - 1];
+      const ranFullStop = last && last.open && last.ts !== null && last.ts <= 35 && (last.te - last.ts) >= Math.max(220, dwell * 0.85);
+      L.c.loopish = Boolean(L.c.loopish || ranFullStop || (st.length >= 2 && st.every((x) => x.open)));
     }
     return live.length;
   };

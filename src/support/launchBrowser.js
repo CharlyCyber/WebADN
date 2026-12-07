@@ -25,8 +25,13 @@ export function browserLaunchOptions({ headless = true, extraArgs = [] } = {}) {
   const custom = process.env.CHROMIUM_PATH;
   if (custom) {
     options.executablePath = custom;
-    // Sin GPU real: SwiftShader mantiene WebGL funcionando en headless.
-    options.args.push("--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader");
+    // Nota: Playwright ya pasa automáticamente --use-angle=swiftshader-webgl en
+    // headless para soportar WebGL sin bloquear el compositor 2D/Skia. Forzar
+    // --use-angle=swiftshader degradaba requestAnimationFrame de ~16ms a >20s en
+    // sitios con canvas grandes. Solo se activa si se pide explícitamente.
+    if (process.env.WEBADN_FORCE_SWIFTSHADER === "1") {
+      options.args.push("--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader");
+    }
   }
   return options;
 }
