@@ -10,6 +10,56 @@
 </div>
 
 
+## Caso: WebADN
+
+> **Landing de producto:** en [`landing/`](landing/index.html) — despliegue en curso.
+> CTA: [Ver en GitHub](https://github.com/CharlyCyber/WebADN) ·
+> [Pedir una demo](https://instagram.com/charli___ai) ·
+> [CHARLI AI](https://charli-ai-portfolio.vercel.app)
+
+### Problema
+
+Pedirle a un agente IA «hazme algo como este sitio» no basta: un prompt en prosa
+redondea los números y un JSON suelto no le dice al modelo qué hacer. El resultado
+se parece en la idea y falla en las medidas —tipografía, espaciado, tiempos de
+animación y comportamiento al hacer scroll—.
+
+### Solución
+
+WebADN mide una web de referencia (estructura, layout, tipografía, color,
+animación, scroll y hovers, en escritorio y móvil) y compila ese contexto en un
+**Build Kit** —`PROMPT.md`, `spec.json`, capturas por sección y
+`fingerprint.json`— listo para que un agente IA construya la versión adaptada a
+tu nicho. Después, la misma sonda mide tu build y devuelve una nota de fidelidad
+de 0 a 100 con las correcciones concretas: **extraer → construir → medir**.
+
+### Stack
+
+- JavaScript (ES modules) sobre Node ≥ 20.
+- Playwright para medir el navegador real; `pdfjs-dist` para leer el PDF de
+  negocio del dashboard; `@google/generative-ai` entre las dependencias mínimas.
+- Tres superficies: CLI, dashboard web y servidor MCP por stdio para agentes en IDEs.
+- Tests con el runner nativo de Node e integración continua en GitHub Actions.
+- Landing de producto estática en `landing/` (HTML/CSS/JS vanilla, sin build).
+
+### Cómo correrlo
+
+La instalación, el uso del CLI (extracción, presets y comparación), el dashboard
+web y la configuración MCP están documentados paso a paso en las secciones
+siguientes de este README: [Instalación](#instalación), [Uso CLI](#uso-cli) y
+[Dashboard web](#dashboard-web).
+
+### Estado honesto
+
+Proyecto activo y de código abierto. Detecta stack, tokens de diseño,
+animaciones, estructura y assets, y puntúa la fidelidad en ocho dimensiones.
+Límites conocidos: el interior de WebGL/canvas se captura pero no se mide por
+dentro; interacciones complejas (arrastre, audio) pueden no dispararse; sitios
+con protección anti-bot pueden no cargar; no ve backend ni contenido tras login.
+Una nota ≥ 85 significa que las medidas coinciden, no un juicio estético.
+
+---
+
 WebADN extrae el contexto profundo y exacto de sitios web de referencia y genera un paquete de archivos estructurado (gran contexto) que será consumido por agentes de IA en IDEs (Cursor, Claude Code) para generar sitios perfectos y adaptados a un nicho.
 
 > ⚠️ **AVISO LEGAL:** WebADN extrae datos públicos y código para fines de análisis e ingeniería inversa. El usuario es el único responsable del uso legal de los sitios generados y del respeto a los derechos de autor de las referencias analizadas.
