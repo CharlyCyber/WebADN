@@ -12,7 +12,7 @@
 
 ## Caso: WebADN
 
-> **Landing de producto:** en [`landing/`](landing/index.html) — despliegue en curso.
+> **Landing de producto:** https://webadn.vercel.app — código en [`landing/`](landing/index.html).
 > CTA: [Ver en GitHub](https://github.com/CharlyCyber/WebADN) ·
 > [Pedir una demo](https://instagram.com/charli___ai) ·
 > [CHARLI AI](https://charli-ai-portfolio.vercel.app)
