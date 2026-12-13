@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebADN — El ADN visual y de movimiento de una web, listo para tu agente IA</title>
+<meta name="description" content="WebADN extrae el contexto visual y de movimiento de una web de referencia y genera un kit —prompt, especificación, capturas y huella— para construir con agentes IA y medir la fidelidad del resultado.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="WebADN — Extrae. Construye. Mide.">
+<meta property="og:description" content="Compilador de contexto e ingeniería inversa visual para agentes IA: del sitio de referencia a un kit listo para construir, con nota de fidelidad 0–100.">
+<meta property="og:locale" content="es_ES">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#0f1011">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1011'/%3E%3Cpath d='M14 18l10 28 8-20 8 20 10-28' fill='none' stroke='%23c8f24e' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root{
+  --ink:#0f1011; --ink-2:#1a1c1e; --paper:#ffffff; --mist:#f3f4f6;
+  --lime:#c8f24e; --lime-soft:#e8f9b8; --muted:#3f4448; --line:#d9dde1;
+  --radius:20px; --max:1180px;
+  --font:"Avenir Next","Segoe UI",system-ui,-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:var(--font);color:var(--ink);background:linear-gradient(180deg,#fff 0%,var(--mist) 42%,#fff 100%);line-height:1.6;-webkit-font-smoothing:antialiased}
+::selection{background:var(--lime);color:var(--ink)}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:6px}
+.dark :focus-visible,footer :focus-visible{outline-color:var(--lime)}
+.skip{position:absolute;left:1rem;top:-4rem;background:var(--ink);color:#fff;padding:.6rem 1rem;border-radius:0 0 12px 12px;z-index:20;transition:top .2s}
+.skip:focus{top:0}
+.wrap{max-width:var(--max);margin:0 auto;padding:0 clamp(1.1rem,4vw,2.5rem)}
+header{position:sticky;top:0;z-index:10;backdrop-filter:blur(14px);background:rgba(255,255,255,.82);border-bottom:1px solid rgba(15,16,17,.08)}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.85rem 0}
+.brand{display:flex;align-items:center;gap:.65rem;text-decoration:none;font-weight:800;letter-spacing:-.02em;font-size:1.15rem}
+.brand .mark{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--ink),#2a2e30);display:grid;place-items:center;color:var(--lime);font-family:var(--mono);font-weight:700}
+.brand small{font-weight:600;color:var(--muted);letter-spacing:.14em;font-size:.62rem;display:block;line-height:1}
+.nav-links{display:flex;gap:1.4rem;align-items:center;font-size:.95rem;font-weight:600}
+.nav-links a{text-decoration:none}
+.nav-links a:hover{text-decoration:underline;text-underline-offset:4px}
+.btn{display:inline-flex;align-items:center;gap:.5rem;text-decoration:none;font-weight:750;padding:.8rem 1.35rem;border-radius:999px;border:2px solid var(--ink);transition:transform .18s ease,background .18s ease,color .18s ease}
+.btn:hover{transform:translateY(-2px)}
+.btn-primary{background:var(--lime);color:var(--ink)}
+.btn-primary:hover{background:var(--lime-soft)}
+.btn-ghost{background:transparent;color:var(--ink)}
+.btn-ghost:hover{background:var(--ink);color:#fff}
+.btn-dark{background:var(--ink);color:#fff}
+.btn-dark:hover{background:#26292c}
+.hero{position:relative;overflow:hidden;padding:clamp(3.5rem,9vw,7rem) 0 clamp(3rem,7vw,5.5rem)}
+.hero::before{content:"";position:absolute;inset:-30% -10% auto;height:80%;background:radial-gradient(closest-side,rgba(200,242,78,.55),rgba(200,242,78,0) 70%);pointer-events:none}
+.hero::after{content:"";position:absolute;right:-12%;bottom:-45%;width:55%;height:90%;background:radial-gradient(closest-side,rgba(15,16,17,.10),transparent 70%);pointer-events:none}
+.hero-grid{position:relative;z-index:1;display:grid;grid-template-columns:1.05fr .95fr;gap:clamp(2rem,5vw,4rem);align-items:center}
+.eyebrow{display:inline-flex;align-items:center;gap:.5rem;font-family:var(--mono);font-size:.78rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;background:var(--ink);color:var(--lime);padding:.4rem .85rem;border-radius:999px}
+.eyebrow::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--lime)}
+h1{font-size:clamp(2.6rem,6.2vw,4.6rem);line-height:1.02;letter-spacing:-.035em;margin:1.2rem 0 1.1rem;font-weight:850}
+h1 .hl{background:linear-gradient(100deg,var(--lime) 0%,var(--lime-soft) 100%);padding:0 .14em;border-radius:.14em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.lede{font-size:clamp(1.05rem,1.6vw,1.25rem);color:var(--muted);max-width:34rem;margin:0 0 2rem}
+.cta-row{display:flex;flex-wrap:wrap;gap:.8rem}
+.hero-note{margin-top:1.1rem;font-size:.92rem;color:var(--muted)}
+/* Firma: antes → ADN → kit */
+.demo{background:linear-gradient(160deg,var(--ink-2),var(--ink) 60%);color:#fff;border-radius:26px;padding:1.4rem;box-shadow:0 30px 60px -25px rgba(15,16,17,.45)}
+.demo-head{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1rem}
+.demo-head span{font-family:var(--mono);font-size:.75rem;letter-spacing:.14em;text-transform:uppercase;color:var(--lime)}
+.stage{position:relative;border-radius:16px;overflow:hidden;background:linear-gradient(150deg,#fdfdfd,#e9ebee);color:var(--ink);min-height:300px}
+.mock{padding:1.3rem}
+.mock .bar{height:10px;border-radius:99px;background:#c9ced4;width:38%}
+.mock .title{font-size:1.9rem;font-weight:850;letter-spacing:-.03em;line-height:1.08;margin:.9rem 0 .6rem;max-width:12ch}
+.mock .sub{height:10px;border-radius:99px;background:#d5d9de;width:72%;margin:.45rem 0}
+.mock .sub.short{width:52%}
+.mock .pill{display:inline-block;margin-top:1rem;background:var(--ink);color:#fff;font-weight:700;font-size:.85rem;padding:.5rem 1rem;border-radius:999px}
+.mock .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;margin-top:1.2rem}
+.mock .card{height:64px;border-radius:12px;background:linear-gradient(145deg,#fff,#dde1e6);border:1px solid #cfd4da}
+.layer{position:absolute;inset:0;padding:1.3rem;opacity:0;transform:translateY(10px);transition:opacity .45s ease,transform .45s ease;pointer-events:none}
+.layer.on{opacity:1;transform:none;pointer-events:auto}
+.layer-adn{background:linear-gradient(160deg,rgba(15,16,17,.94),rgba(26,28,30,.94));color:#e9f5cf;font-family:var(--mono);font-size:.82rem;line-height:1.9}
+.layer-adn b{color:var(--lime);font-weight:700}
+.layer-kit{background:linear-gradient(160deg,#f6ffd9,#e8f9b8);color:var(--ink)}
+.layer-kit h3{margin:.1rem 0 .8rem;font-size:1.15rem;letter-spacing:-.02em}
+.file{display:flex;justify-content:space-between;gap:1rem;background:rgba(255,255,255,.75);border:1px solid rgba(15,16,17,.12);border-radius:12px;padding:.55rem .85rem;margin:.45rem 0;font-family:var(--mono);font-size:.83rem}
+.file span{font-family:var(--font);color:var(--muted);font-size:.82rem;text-align:right}
+.score{display:flex;align-items:baseline;gap:.6rem;margin-top:.9rem}
+.score strong{font-size:2.2rem;letter-spacing:-.03em}
+.score em{font-style:normal;color:var(--muted);font-size:.9rem}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin-top:1rem}
+.tab{appearance:none;border:1px solid rgba(255,255,255,.28);background:transparent;color:#fff;font:inherit;font-weight:700;font-size:.92rem;padding:.65rem .4rem;border-radius:12px;cursor:pointer;transition:background .2s,color .2s}
+.tab:hover{border-color:var(--lime)}
+.tab[aria-pressed="true"]{background:var(--lime);color:var(--ink);border-color:var(--lime)}
+.demo p.caption{margin:.9rem 0 0;color:#cfd4da;font-size:.92rem;min-height:2.9em}
+section{padding:clamp(3.2rem,8vw,5.5rem) 0}
+.kicker{font-family:var(--mono);font-size:.78rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+h2{font-size:clamp(1.9rem,4vw,2.9rem);line-height:1.08;letter-spacing:-.03em;margin:.7rem 0 1rem;font-weight:850;max-width:22ch}
+.section-lede{color:var(--muted);font-size:1.08rem;max-width:44rem;margin:0 0 2.4rem}
+.grid{display:grid;gap:1.1rem}
+.grid-3{grid-template-columns:repeat(3,1fr)}
+.grid-2{grid-template-columns:repeat(2,1fr)}
+.card{background:linear-gradient(165deg,#fff,var(--mist));border:1px solid var(--line);border-radius:var(--radius);padding:1.6rem}
+.card .num{font-family:var(--mono);font-weight:700;color:var(--muted);font-size:.85rem}
+.card h3{margin:.6rem 0 .5rem;font-size:1.22rem;letter-spacing:-.02em}
+.card p{margin:0;color:var(--muted)}
+.card ul{margin:.4rem 0 0;padding-left:1.15rem;color:var(--muted)}
+.card li{margin:.35rem 0}
+.card code,td code,p code{font-family:var(--mono);font-size:.88em;background:var(--mist);border:1px solid var(--line);padding:.08em .4em;border-radius:6px;color:var(--ink)}
+.dark{background:linear-gradient(165deg,var(--ink-2),var(--ink) 65%);color:#fff;border-radius:32px;margin:0 clamp(.6rem,2vw,1.5rem);padding:clamp(3.2rem,8vw,5.5rem) 0}
+.dark .kicker{color:var(--lime)}
+.dark .section-lede{color:#cfd4da}
+.dark .card{background:linear-gradient(165deg,rgba(255,255,255,.08),rgba(255,255,255,.03));border-color:rgba(255,255,255,.16)}
+.dark .card p,.dark .card ul{color:#cfd4da}
+.dark .card code{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.2);color:var(--lime-soft)}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+th,td{text-align:left;padding:.95rem 1.1rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:linear-gradient(90deg,var(--mist),#fff);font-size:.85rem;letter-spacing:.06em;text-transform:uppercase}
+tr:last-child td{border-bottom:0}
+td:first-child{white-space:nowrap}
+td{color:var(--muted)} td strong{color:var(--ink)}
+.dims{display:flex;flex-wrap:wrap;gap:.55rem;margin-top:1.4rem}
+.dim{font-family:var(--mono);font-size:.83rem;font-weight:600;background:#fff;border:1px solid var(--line);border-radius:999px;padding:.42rem .85rem}
+.dim b{color:#4c6b00}
+.honest{display:grid;grid-template-columns:1fr 1fr;gap:1.1rem}
+.status{display:inline-block;font-family:var(--mono);font-size:.78rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;background:var(--lime);color:var(--ink);padding:.35rem .8rem;border-radius:999px;margin-bottom:1rem}
+.final{text-align:center}
+.final h2{margin-left:auto;margin-right:auto}
+.final .section-lede{margin-left:auto;margin-right:auto}
+.final .cta-row{justify-content:center}
+footer{background:linear-gradient(180deg,var(--ink-2),var(--ink));color:#cfd4da;padding:2.6rem 0;margin-top:2rem}
+.foot{display:flex;flex-wrap:wrap;gap:1rem 2.5rem;justify-content:space-between;align-items:center}
+footer a{color:#fff;text-decoration:none;font-weight:650}
+footer a:hover{text-decoration:underline;text-underline-offset:4px}
+.legal{font-size:.88rem;max-width:46rem;margin:1.4rem 0 0;color:#aeb5bc}
+.reveal{opacity:0;transform:translateY(22px);transition:opacity .7s ease,transform .7s ease}
+.reveal.in{opacity:1;transform:none}
+@media (max-width:900px){
+  .hero-grid,.grid-3,.grid-2,.honest{grid-template-columns:1fr}
+  .nav-links a:not(.btn){display:none}
+  td:first-child{white-space:normal}
+  .stage{min-height:340px}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{transition:none!important;animation:none!important}
+  .reveal{opacity:1;transform:none}
+  .btn:hover{transform:none}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#contenido">Saltar al contenido</a>
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#inicio" aria-label="WebADN, inicio">
+      <span class="mark" aria-hidden="true">W</span>
+      <span>WebADN<small>CHARLI AI</small></span>
+    </a>
+    <nav class="nav-links" aria-label="Principal">
+      <a href="#como-funciona">Cómo funciona</a>
+      <a href="#que-genera">Qué genera</a>
+      <a href="#estado">Estado</a>
+      <a class="btn btn-dark" href="https://github.com/CharlyCyber/WebADN">Ver en GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="contenido">
+  <div class="hero" id="inicio">
+    <div class="wrap hero-grid">
+      <div>
+        <span class="eyebrow">Ingeniería inversa visual para agentes IA</span>
+        <h1>La referencia entra. Su <span class="hl">ADN</span> sale listo para construir.</h1>
+        <p class="lede">WebADN mide una web de referencia —layout, tipografía, color, animación y scroll— y compila ese contexto en un kit que tu agente IA puede usar para construir tu versión, adaptada a tu nicho. Después mide el resultado y te dice qué corregir.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/CharlyCyber/WebADN">Ver en GitHub</a>
+          <a class="btn btn-ghost" href="https://instagram.com/charli___ai">Pedir una demo</a>
+        </div>
+        <p class="hero-note">Código abierto en GitHub. Sin registro para mirar el repo; la demo se pide por Instagram.</p>
+      </div>
+
+      <div class="demo" aria-label="Demostración visual del flujo de WebADN">
+        <div class="demo-head"><span>Flujo WebADN</span><span aria-hidden="true">● ● ●</span></div>
+        <div class="stage">
+          <div class="mock" aria-hidden="true">
+            <div class="bar"></div>
+            <div class="title">Un sitio que se siente premium</div>
+            <div class="sub"></div><div class="sub short"></div>
+            <span class="pill">Empezar</span>
+            <div class="cards"><div class="card"></div><div class="card"></div><div class="card"></div></div>
+          </div>
+          <div class="layer layer-adn" data-layer="adn" aria-hidden="true">
+            <div><b>tipografía</b> · escala y pesos medidos</div>
+            <div><b>color</b> · tokens extraídos</div>
+            <div><b>layout</b> · secciones y espaciado</div>
+            <div><b>movimiento</b> · duración · easing · stagger</div>
+            <div><b>scroll</b> · pins · parallax · hovers</div>
+            <div><b>viewports</b> · escritorio 1440 · móvil 390</div>
+          </div>
+          <div class="layer layer-kit" data-layer="kit" aria-hidden="true">
+            <h3>Build Kit generado</h3>
+            <div class="file"><strong>PROMPT.md</strong><span>el encargo para la IA</span></div>
+            <div class="file"><strong>spec.json</strong><span>las medidas exactas</span></div>
+            <div class="file"><strong>screenshots/</strong><span>una captura por sección</span></div>
+            <div class="file"><strong>fingerprint.json</strong><span>la huella para medir</span></div>
+            <div class="score"><strong>0–100</strong><em>nota de fidelidad de tu build, con correcciones</em></div>
+          </div>
+        </div>
+        <div class="tabs" role="group" aria-label="Etapas del flujo">
+          <button class="tab" type="button" data-stage="antes" aria-pressed="true">1 · Antes</button>
+          <button class="tab" type="button" data-stage="adn" aria-pressed="false">2 · ADN</button>
+          <button class="tab" type="button" data-stage="kit" aria-pressed="false">3 · Kit</button>
+        </div>
+        <p class="caption" id="demo-caption" aria-live="polite">Antes: una referencia que te gusta, pero que tu agente solo puede «mirar» por encima.</p>
+      </div>
+    </div>
+  </div>
+
+  <section aria-labelledby="problema">
+    <div class="wrap reveal">
+      <span class="kicker">El problema</span>
+      <h2 id="problema">Pedirle «hazme algo como esto» a una IA no basta.</h2>
+      <p class="section-lede">Un prompt en prosa redondea los números y un JSON suelto no le dice al modelo qué hacer. El resultado suele parecerse en la idea y fallar en las medidas: tipografía, espaciado, tiempos de animación y comportamiento al hacer scroll. WebADN existe para cerrar esa brecha con datos medidos, no con impresiones.</p>
+      <div class="grid grid-3">
+        <article class="card"><span class="num">01</span><h3>La referencia no se puede copiar a ojo</h3><p>El sistema visual y de movimiento de un sitio premium vive en cientos de valores concretos que nadie transcribe a mano.</p></article>
+        <article class="card"><span class="num">02</span><h3>El agente necesita contexto, no adjetivos</h3><p>«Moderno y elegante» no construye nada. Hacen falta reglas, medidas por viewport y criterios de aceptación.</p></article>
+        <article class="card"><span class="num">03</span><h3>Sin medida no hay iteración</h3><p>Si no puedes puntuar tu build contra la referencia, cada corrección es una opinión. WebADN devuelve nota y qué corregir.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <div class="dark">
+    <section aria-labelledby="como-funciona" style="padding:0">
+      <div class="wrap reveal">
+        <span class="kicker">Cómo funciona</span>
+        <h2 id="como-funciona">Extraer → construir → medir. Repetir.</h2>
+        <p class="section-lede">Tres pasos reales del flujo actual, desde el CLI, el dashboard web o como herramienta MCP dentro de tu IDE.</p>
+        <div class="grid grid-3">
+          <article class="card"><span class="num">Paso 1 · Extraer</span><h3>La sonda mide la referencia</h3><p>Le das una URL y tu nicho en una frase —o un PDF con la información de tu negocio en el dashboard— y WebADN recorre el sitio midiendo estructura, layout, tipografía, color, animaciones, scroll y hovers en escritorio y móvil. Hay tres profundidades: <code>fast</code>, <code>standard</code> y <code>surgical</code>.</p></article>
+          <article class="card"><span class="num">Paso 2 · Construir</span><h3>Tu agente recibe el kit</h3><p>Pegas <code>PROMPT.md</code> en un chat o entregas la carpeta del kit a tu agente en el IDE. El prompt dirige, el JSON precisa y las capturas desambiguan: cada sección llega con su layout y sus animaciones medidas.</p></article>
+          <article class="card"><span class="num">Paso 3 · Medir</span><h3>La misma sonda puntúa tu build</h3><p>La comparación devuelve una nota de 0 a 100 y las correcciones concretas para pegar a tu IA. Repites el ciclo hasta llegar a 85 o más, que es donde las medidas ya coinciden.</p></article>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section aria-labelledby="que-genera">
+    <div class="wrap reveal">
+      <span class="kicker">Qué genera</span>
+      <h2 id="que-genera">Un Build Kit, no un resumen bonito.</h2>
+      <p class="section-lede">Cada extracción escribe una carpeta de kit pensada para que la consuma un agente, con una pieza para cada tipo de duda.</p>
+      <table>
+        <thead><tr><th scope="col">Archivo</th><th scope="col">Para quién</th><th scope="col">Qué es</th></tr></thead>
+        <tbody>
+          <tr><td><code>PROMPT.md</code></td><td><strong>La IA que construye</strong></td><td>Encargo autocontenido: reglas, sistema de diseño, tabla tipográfica, cada sección con su layout y sus animaciones —propiedades, duración, retardo, easing, stagger—, scroll, hovers y criterios de aceptación.</td></tr>
+          <tr><td><code>spec.json</code></td><td><strong>Agentes con archivos</strong></td><td>Las mismas medidas completas y exactas, por viewport. La fuente de verdad cuando la prosa redondea.</td></tr>
+          <tr><td><code>screenshots/</code></td><td><strong>Modelos con visión</strong></td><td>Una captura por sección, en escritorio y en móvil.</td></tr>
+          <tr><td><code>fingerprint.json</code></td><td><strong>La comparación</strong></td><td>La huella contra la que se mide tu build para calcular la fidelidad.</td></tr>
+        </tbody>
+      </table>
+      <p class="section-lede" style="margin-top:2rem">La fidelidad puntúa ocho dimensiones en escritorio y móvil. No compara textos ni imágenes, así que adaptar el contenido a tu nicho no baja la nota:</p>
+      <div class="dims" aria-label="Dimensiones de la nota de fidelidad">
+        <span class="dim">estructura <b>12%</b></span><span class="dim">layout <b>18%</b></span><span class="dim">tipografía <b>18%</b></span><span class="dim">color <b>12%</b></span><span class="dim">animación y scroll <b>18%</b></span><span class="dim">hover <b>7%</b></span><span class="dim">efectos <b>5%</b></span><span class="dim">composición visual <b>10%</b></span>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="formas" style="padding-top:0">
+    <div class="wrap reveal">
+      <span class="kicker">Formas de usarlo</span>
+      <h2 id="formas">CLI, dashboard o dentro de tu IDE.</h2>
+      <div class="grid grid-3">
+        <article class="card"><h3>CLI</h3><p>Extracción por URL y nicho, presets de profundidad, salida en Markdown, JSON o HTML, y subcomandos para listar ejecuciones y comparar builds. Los comandos exactos están en el README del repo.</p></article>
+        <article class="card"><h3>Dashboard web</h3><p>Tres pasos en el navegador —Extraer, Kit y Medir— con el prompt listo para copiar o descargar, nota de fidelidad y capturas lado a lado. Responsive, también desde el móvil.</p></article>
+        <article class="card"><h3>Herramienta MCP</h3><p>Conectado a agentes compatibles con MCP, el propio agente extrae y se mide solo, sin que copies nada entre ventanas.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="estado" style="padding-top:0">
+    <div class="wrap reveal">
+      <span class="kicker">Estado actual, sin humo</span>
+      <h2 id="estado">Funciona hoy. Esto es lo que hace y lo que no.</h2>
+      <span class="status">Proyecto activo · código abierto</span>
+      <div class="honest">
+        <article class="card">
+          <h3>Lo que detecta</h3>
+          <ul>
+            <li>Stack tecnológico y librerías de animación</li>
+            <li>Tokens de diseño: color, tipografía, espaciado, breakpoints</li>
+            <li>Animaciones, scroll triggers y keyframes CSS</li>
+            <li>Estructura, secciones, CTA y jerarquía semántica</li>
+            <li>Assets y presencia de WebGL/canvas</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>Sus límites conocidos</h3>
+          <ul>
+            <li>El interior de WebGL/canvas se captura, pero no se mide por dentro</li>
+            <li>Interacciones complejas —arrastre, audio— pueden no dispararse</li>
+            <li>Sitios con protección anti-bot pueden no cargar</li>
+            <li>No ve backend, bases de datos ni contenido tras login</li>
+            <li>Una nota alta significa medidas coincidentes, no un juicio estético</li>
+          </ul>
+        </article>
+      </div>
+      <p class="section-lede" style="margin-top:1.6rem">Stack: JavaScript sobre Node, con Playwright para medir el navegador real y dependencias mínimas. Tests e integración continua en el repo. Sin precios inventados ni clientes de escaparate: míralo, pruébalo y juzga.</p>
+    </div>
+  </section>
+
+  <section class="final" aria-labelledby="cta-final" style="padding-top:0">
+    <div class="wrap reveal">
+      <span class="kicker">Empieza por la referencia</span>
+      <h2 id="cta-final">Tu próxima web ya existe en alguna parte. Extráele el ADN.</h2>
+      <p class="section-lede">Revisa el código y la documentación en GitHub, o pide una demo por Instagram y te enseño el flujo con una referencia real.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/CharlyCyber/WebADN">Ver en GitHub</a>
+        <a class="btn btn-ghost" href="https://instagram.com/charli___ai">Pedir una demo</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <span><strong style="color:#fff">WebADN</strong> · un proyecto de <a href="https://charli-ai-portfolio.vercel.app">CHARLI AI</a></span>
+      <span><a href="https://github.com/CharlyCyber/WebADN">GitHub</a> · <a href="https://instagram.com/charli___ai">Instagram</a></span>
+    </div>
+    <p class="legal">Aviso legal: WebADN extrae datos públicos para fines de análisis e ingeniería inversa. Cada persona es responsable del uso legal de los sitios que genere y del respeto a los derechos de autor de las referencias analizadas.</p>
+  </div>
+</footer>
+
+<script>
+(function(){
+  "use strict";
+  var captions={
+    antes:"Antes: una referencia que te gusta, pero que tu agente solo puede «mirar» por encima.",
+    adn:"ADN: WebADN mide tipografía, color, layout, movimiento y scroll en escritorio y móvil.",
+    kit:"Kit: prompt, especificación, capturas y huella. Construyes con tu agente y mides la fidelidad de 0 a 100."
+  };
+  var tabs=Array.prototype.slice.call(document.querySelectorAll(".tab"));
+  var layers=Array.prototype.slice.call(document.querySelectorAll(".layer"));
+  var caption=document.getElementById("demo-caption");
+  function show(stage){
+    tabs.forEach(function(t){t.setAttribute("aria-pressed",String(t.dataset.stage===stage));});
+    layers.forEach(function(l){
+      var on=l.dataset.layer===stage;
+      l.classList.toggle("on",on);
+      l.setAttribute("aria-hidden",String(!on));
+    });
+    caption.textContent=captions[stage];
+  }
+  tabs.forEach(function(t){t.addEventListener("click",function(){show(t.dataset.stage);});});
+
+  var reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var items=document.querySelectorAll(".reveal");
+  if(reduced||!("IntersectionObserver" in window)){
+    items.forEach(function(el){el.classList.add("in");});
+  }else{
+    var io=new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target);}
+      });
+    },{threshold:.12});
+    items.forEach(function(el){io.observe(el);});
+  }
+})();
+</script>
+</body>
+</html>
