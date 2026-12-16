@@ -296,7 +296,7 @@ export async function saveRunMeta(runPath, evidence) {
     url: evidence.url,
     niche: evidence.niche,
     generatedAt: evidence.generatedAt,
-    fidelityScore: evidence.fidelityScore?.overall || 0,
+    extractionCompletenessScore: evidence.extractionCompletenessScore?.overall ?? null,
     technologies: (evidence.inspection?.technologies || []).slice(0, 5),
   };
   await writeFile(join(runPath, "run.json"), JSON.stringify(meta), "utf8");
@@ -335,7 +335,7 @@ export async function updateRunsIndex() {
             domain: new URL(meta.url).hostname,
             url: meta.url,
             date: meta.generatedAt || entry.mtime.toISOString(),
-            fidelityScore: meta.fidelityScore || 0,
+            extractionCompletenessScore: meta.extractionCompletenessScore ?? meta.fidelityScore ?? null,
             niche: meta.niche,
             technologies: meta.technologies || [],
           });
@@ -348,7 +348,7 @@ export async function updateRunsIndex() {
               domain: new URL(ev.url).hostname,
               url: ev.url,
               date: ev.generatedAt || entry.mtime.toISOString(),
-              fidelityScore: ev.fidelityScore?.overall || 0,
+              extractionCompletenessScore: ev.extractionCompletenessScore?.overall ?? ev.fidelityScore?.overall ?? null,
               niche: ev.niche,
               technologies: ev.inspection?.technologies?.slice(0, 5) || [],
             });

@@ -26,7 +26,7 @@ if (args[0] === "list") {
         "Domain": r.domain,
         "Niche": r.niche,
         "Date": new Date(r.date).toLocaleString(),
-        "Fidelity Score": r.fidelityScore + "%",
+        "Extraction Coverage": r.extractionCompletenessScore == null ? "N/A" : r.extractionCompletenessScore + "%",
         "Technologies": r.technologies.join(", ")
       })));
     }
@@ -88,9 +88,9 @@ if (args[0] === "compare") {
         "Run 2": r2.url
       },
       {
-        Metrica: "Fidelity Score",
-        "Run 1": (r1.fidelityScore?.overall || 0) + "%",
-        "Run 2": (r2.fidelityScore?.overall || 0) + "%"
+        Metrica: "Cobertura de extracción (no similitud)",
+        "Run 1": (r1.extractionCompletenessScore?.overall ?? r1.fidelityScore?.overall) == null ? "N/A" : `${r1.extractionCompletenessScore?.overall ?? r1.fidelityScore?.overall}%`,
+        "Run 2": (r2.extractionCompletenessScore?.overall ?? r2.fidelityScore?.overall) == null ? "N/A" : `${r2.extractionCompletenessScore?.overall ?? r2.fidelityScore?.overall}%`
       },
       {
         Metrica: "Nicho",
@@ -149,6 +149,7 @@ const execution = options.quick && !options.dryRun
       artifactPath: r.runPath,
       kit: { run: r.run, path: r.kitPath, prompt: r.prompt },
       evidence: null,
+      extractionCompletenessScore: null,
       fidelityScore: null,
     }))
   : runOrchestrator({
@@ -234,7 +235,7 @@ function formatOutput(result, format) {
     return JSON.stringify({
       prompt: result.prompt,
       artifactPath: result.artifactPath,
-      fidelityScore: result.fidelityScore,
+      extractionCompletenessScore: result.extractionCompletenessScore,
       evidence: result.evidence
     }, null, 2);
   }
@@ -250,9 +251,9 @@ function formatOutput(result, format) {
 }
 
 function generateHtmlViewer(result) {
-  const { prompt, fidelityScore, evidence } = result;
-  const score = fidelityScore?.overall || 0;
-  const scoreColor = score >= 80 ? "#22c55e" : score >= 50 ? "#eab308" : "#ef4444";
+  const { prompt, extractionCompletenessScore, evidence } = result;
+  const score = extractionCompletenessScore?.overall ?? null;
+  const scoreColor = score == null ? "#64748b" : score >= 80 ? "#22c55e" : score >= 50 ? "#eab308" : "#ef4444";
   
   return `<!DOCTYPE html>
 <html lang="en">
@@ -284,7 +285,7 @@ function generateHtmlViewer(result) {
     <div class="meta">
       <span class="meta-item">📍 ${evidence?.url || "N/A"}</span>
       <span class="meta-item">🏷️ Niche: ${evidence?.niche || "N/A"}</span>
-      <span class="meta-item">📊 Fidelity: <span class="score-badge">${score}%</span></span>
+      <span class="meta-item">📊 Extraction coverage: <span class="score-badge">${score == null ? "N/A" : `${score}%`}</span> (not build similarity)</span>
       <span class="meta-item">📅 ${new Date().toLocaleDateString()}</span>
     </div>
   </header>

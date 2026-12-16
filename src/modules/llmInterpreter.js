@@ -304,8 +304,8 @@ function buildEvidenceSummary(evidence, knowledgeMatrix) {
     summary.push(`DISEÑO: ${insp.designLanguage.label} (${Math.round(insp.designLanguage.confidence * 100)}% confianza)`);
   }
 
-  if (insp.fidelityScore?.overall) {
-    summary.push(`FIDELITY SCORE: ${Math.round(insp.fidelityScore.overall)}/100`);
+  if (insp.extractionCompletenessScore?.overall) {
+    summary.push(`EXTRACTION COVERAGE (not build similarity): ${Math.round(insp.extractionCompletenessScore.overall)}/100`);
   }
 
   return summary.join("\n");

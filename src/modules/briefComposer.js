@@ -65,7 +65,7 @@ function trimEvidence(evidence, level = "standard") {
     url: evidence.url,
     niche: evidence.niche,
     generatedAt: evidence.generatedAt,
-    fidelityScore: evidence.fidelityScore,
+    extractionCompletenessScore: evidence.extractionCompletenessScore || evidence.fidelityScore || null,
     introTimeline: evidence.introTimeline || originalInsp.introTimeline || null,
     designLanguage: evidence.designLanguage,
     visualRhythm: evidence.visualRhythm,
@@ -169,10 +169,13 @@ export async function composeMegaBrief(evidence, fidelityLevel = "standard") {
   const llmInterpretation = evidence.llmInterpretation || trimmed.llmInterpretation || null;
   const visualDescription = llmInterpretation?.visualDescription || null;
 
-  const fidelityScore = evidence.fidelityScore?.overall || 0;
-  const confidencePrefix = getConfidencePrefix(fidelityScore);
+  // The extraction score controls confidence language only. It must never be
+  // presented as similarity between the reference and a generated build.
+  const completeness = evidence.extractionCompletenessScore || evidence.fidelityScore || null;
+  const extractionCoverage = completeness?.overall ?? 0;
+  const confidencePrefix = getConfidencePrefix(extractionCoverage);
 
-  const breakdown = evidence.fidelityScore?.breakdown;
+  const breakdown = completeness?.breakdown;
   const motionConfidence = breakdown?.motionConfidence ?? 1;
   const visualConfidence = breakdown?.visualCoverage ?? 1;
   const techConfidence = breakdown?.tokenConfidence ?? 1;

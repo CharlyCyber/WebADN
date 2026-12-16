@@ -159,7 +159,7 @@ function buildAnimationsBehavior(evidence) {
 
 function buildManifest(evidence, url, niche) {
   const insp = evidence.inspection || {};
-  const fidelity = evidence.fidelityScore || {};
+  const extractionCompleteness = evidence.extractionCompletenessScore || evidence.fidelityScore || {};
   const conversion = evidence.conversionPlan || {};
 
   return `# WebADN Manifest: ${niche}
@@ -168,7 +168,7 @@ function buildManifest(evidence, url, niche) {
 - **URL de referencia:** ${url}
 - **Nicho objetivo:** ${niche}
 - **Lenguaje de diseño:** ${evidence.designLanguage?.label || "No determinado"}
-- **Puntaje de fidelidad:** ${fidelity.overall || 0}% (${fidelity.label || "N/A"})
+- **Cobertura de extracción:** ${extractionCompleteness.overall || 0}% (${extractionCompleteness.label || "N/A"}) — indica evidencia disponible, no similitud del build.
 - **Secciones detectadas:** ${(insp.sections || []).length}
 - **Complejidad CSS:** ${insp.cssFeatures?.complexityScore || 0}/100
 - **Tecnologias:** ${(insp.technologies || []).join(", ") || "No detectadas"}

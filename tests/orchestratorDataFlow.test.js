@@ -9,7 +9,7 @@ describe("orchestrator data flow", () => {
     assert.match(source, /const pipeline = \[/);
     assert.match(source, /name: 'analysis'.*fn: runAnalysis/);
     assert.match(source, /name: 'pixelAndSpacing'.*fn: runPixelAndSpacing/);
-    assert.match(source, /name: 'designAndFidelity'.*fn: runDesignAndFidelity/);
+    assert.match(source, /name: 'designAndCoverage'.*fn: runDesignAndCoverage/);
     assert.match(source, /name: 'generatePrompt'.*fn: runGeneratePrompt/);
     assert.match(source, /config\.onProgress\?\.\(\{ step: "prompt"/);
     assert.doesNotMatch(source, /const timings = \{\};/);

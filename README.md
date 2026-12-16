@@ -234,6 +234,8 @@ Copia `.env.example` a `.env`. Variables disponibles:
 
 ## Salida: el Build Kit
 
+La extracción también incluye `extractionCompletenessScore`: estima cuánta evidencia útil reunió la sonda (estructura, viewports, tokens, motion, assets, etc.). **No es una medida de similitud ni predice por sí sola que el sitio generado se parezca al original.** La fidelidad del build se mide por separado con `webadn compare`, comparando la referencia y el sitio generado.
+
 Cada extracción escribe `runs/<run>/kit/`:
 
 | Archivo | Para quién | Qué es |

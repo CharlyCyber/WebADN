@@ -1,4 +1,4 @@
-﻿// @ts-check
+// @ts-check
 
 /**
  * @typedef {Object} Evidence
@@ -15,17 +15,14 @@
  * @property {Array} [pixelPalette.gradients]
  * @property {Object} [llmInterpretation] - Salida del intérprete LLM (visión multimodal).
  * @property {string} [llmInterpretation.visualDescription]
- * @property {Object} [fidelityScore]
- * @property {number} fidelityScore.overall
- * @property {string} fidelityScore.label
+ * @property {Object} [extractionCompletenessScore] - Evidence coverage; not reference/build similarity.
+ * @property {number} extractionCompletenessScore.overall
+ * @property {string} extractionCompletenessScore.label
  */
 
-// Pesos de las 11 dimensiones de fidelidad. Suma = 1.00 (verificada por test).
-// Se recortó peso de motion (-0.04), css (-0.03), visualCoverage (-0.02) y
-// tokenConfidence (-0.02) para ceder espacio a las dos dimensiones nuevas de
-// fidelidad visual (pixelPalette 0.06 + visualDescription 0.05), que reflejan
-// los mayores saltos de fidelidad del plan "Surgical Completa" (FASE 1).
-export const FIDELITY_WEIGHTS = {
+// These 11 dimensions estimate how much usable evidence was captured.
+// They do not compare a generated site to its reference; compare.js owns that.
+export const EXTRACTION_COMPLETENESS_WEIGHTS = {
   visualCoverage: 0.10,
   domCoverage: 0.12,
   tokenConfidence: 0.08,
@@ -39,7 +36,7 @@ export const FIDELITY_WEIGHTS = {
   visualDescriptionConfidence: 0.05
 };
 
-export function computeFidelityScore(evidence) {
+export function computeExtractionCompletenessScore(evidence) {
   const { inspection, visualRhythm } = evidence;
   if (!inspection) return { overall: 0, label: "No data", missingEvidence: ["all modules"] };
 
@@ -66,7 +63,7 @@ export function computeFidelityScore(evidence) {
 
   let overall = 0;
   for (const [key, score] of Object.entries(scores)) {
-    overall += score * (FIDELITY_WEIGHTS[key] || 0.1);
+    overall += score * (EXTRACTION_COMPLETENESS_WEIGHTS[key] || 0.1);
   }
 
   overall = Math.round(overall * 100);
@@ -77,7 +74,7 @@ export function computeFidelityScore(evidence) {
     }
   }
 
-  const label = getFidelityLabel(overall);
+  const label = getExtractionCoverageLabel(overall);
 
   return {
     overall,
@@ -221,10 +218,16 @@ export function computeVisualDescriptionConfidence(visualDescription) {
   return 0.3; // parcial / fallback texto
 }
 
-function getFidelityLabel(score) {
-  if (score >= 85) return "Surgical brief";
-  if (score >= 70) return "Strong production brief";
-  if (score >= 55) return "Useful brief";
-  if (score >= 40) return "Rough inspiration";
-  return "Minimal extraction";
+function getExtractionCoverageLabel(score) {
+  if (score >= 85) return "High extraction coverage";
+  if (score >= 70) return "Strong extraction coverage";
+  if (score >= 55) return "Useful extraction coverage";
+  if (score >= 40) return "Partial extraction";
+  return "Low extraction coverage";
 }
+
+// Backward-compatible export for integrations using the old name. This score
+// measures evidence coverage only; it is not a reference-vs-build similarity.
+export const computeFidelityScore = computeExtractionCompletenessScore;
+/** @deprecated Use EXTRACTION_COMPLETENESS_WEIGHTS; these are not build-similarity weights. */
+export const FIDELITY_WEIGHTS = EXTRACTION_COMPLETENESS_WEIGHTS;

@@ -1,2 +1,1 @@
-export { computeFidelityScore as computeExtractionCompletenessScore } from "./fidelityScore.js";
-export { FIDELITY_WEIGHTS } from "./fidelityScore.js";
+export { computeExtractionCompletenessScore, EXTRACTION_COMPLETENESS_WEIGHTS } from "./fidelityScore.js";
