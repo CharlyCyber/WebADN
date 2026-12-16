@@ -311,7 +311,10 @@ export function probeLib() {
         if (hEl && !heads.some((h) => h.el === hEl)) {
           const hr = hEl.getBoundingClientRect(); const f = fontOf(hEl, getComputedStyle(hEl));
           heads.push({ el: hEl, tag: hEl.tagName.toLowerCase(), ...f, size: rnd(Math.max(f.size, fs), 1), chars: (hEl.innerText || "").trim().length,
-            lines: Math.max(1, Math.round(hr.height / (f.size * f.lineHeight))), cx: rnd((hr.left + hr.width / 2) / vw), align: getComputedStyle(hEl).textAlign });
+            lines: Math.max(1, Math.round(hr.height / (f.size * f.lineHeight))), cx: rnd((hr.left + hr.width / 2) / vw),
+            xPct: rnd(hr.left / vw, 3), widthPct: rnd(hr.width / vw, 3),
+            yPct: rnd((hr.top - secRect.top) / Math.max(1, secH), 3), heightPct: rnd(hr.height / Math.max(1, secH), 3),
+            align: getComputedStyle(hEl).textAlign });
         }
         if (/^(P|LI|H[1-6]|BLOCKQUOTE|A|BUTTON)$/.test(t.tagName)) blocks.push(r);
       }
@@ -353,7 +356,7 @@ export function probeLib() {
         maxFont: rnd(maxFont, 1), chars,
         padTop: isFinite(firstTop) ? Math.max(0, Math.round(firstTop)) : null,
         padBottom: isFinite(lastBottom) ? Math.max(0, Math.round(secH - lastBottom)) : null,
-        headings: heads.slice(0, 3).map(({ el: _e, cx: _c, ...h }) => h),
+        headings: heads.slice(0, 3).map(({ el: _e, ...h }) => h),
         counts: {
           images: el.querySelectorAll("img,picture").length, videos: el.querySelectorAll("video").length,
           canvas: el.querySelectorAll("canvas").length, svg: el.querySelectorAll("svg").length,

@@ -102,7 +102,7 @@ function sectionBlock(s, ms) {
   L.push(`- Altura: ${s.hVh} × alto de pantalla en escritorio${ms ? `, ${ms.hVh} × en móvil` : ""}`);
   L.push(`- Fondo ${s.bg}${s.bgImage ? ` (+${s.bgImage === "gradient" ? "degradado" : "imagen"})` : ""}${s.bgMedia ? ", con medio a pantalla completa" : ""} · texto ${fmt(s.textColor)}`);
   L.push(`- Layout: ${s.cols} columna(s) en escritorio${ms ? `, ${ms.cols} en móvil` : ""} · titular alineado ${fmt(s.align)} · aire arriba ${fmt(s.padTop, "px")} / abajo ${fmt(s.padBottom, "px")}${ms ? ` (móvil ${fmt(ms.padTop, "px")} / ${fmt(ms.padBottom, "px")})` : ""}`);
-  if (s.headings?.length) L.push(`- Titulares: ${s.headings.map((h) => `${h.tag} ${h.size}px ${h.family} ${h.weight}, ${h.lines} línea(s), ~${h.chars} caracteres`).join(" · ")}${ms?.maxFont ? ` (en móvil el mayor mide ${ms.maxFont}px)` : ""}`);
+  if (s.headings?.length) L.push(`- Titular(es): ${s.headings.map((h) => `${h.tag} ${h.size}px ${h.family} ${h.weight}, line-height ${h.lineHeight}, tracking ${h.letterSpacing}em, ${h.lines} línea(s), ~${h.chars} caracteres${h.transform ? `, ${h.transform}` : ""}${h.align ? `, align ${h.align}` : ""}${h.cx != null ? `, centro x ${Math.round(h.cx * 100)}%` : ""}${h.widthPct != null ? `, caja ${Math.round(h.widthPct * 100)}% viewport` : ""}${h.yPct != null ? `, y ${Math.round(h.yPct * 100)}% de sección` : ""}`).join(" · ")}${ms?.headings?.[0] ? ` (móvil: ${ms.headings[0].size}px ${ms.headings[0].family}, ${ms.headings[0].lines} línea(s), caja ${Math.round((ms.headings[0].widthPct || 0) * 100)}%)` : ms?.maxFont ? ` (móvil el mayor mide ${ms.maxFont}px)` : ""}`);
   else if (s.maxFont) L.push(`- Texto mayor: ${s.maxFont}px${ms?.maxFont ? ` (móvil ${ms.maxFont}px)` : ""}`);
   L.push(...blueprintBlock(s, ms));
   const c = s.counts || {};
@@ -250,7 +250,11 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, 
     }
     L.push("");
   }
-  if (d.type?.display) L.push(`Texto más grande de la página: ${d.type.display.size}px ${d.type.display.family}${m?.type?.display ? ` (móvil ${m.type.display.size}px)` : ""}.`, "");
+  if (d.type?.display) {
+    const display = d.type.display;
+    const mobileDisplay = m?.type?.display;
+    L.push(`Texto display de mayor impacto (“${display.sample || "sin muestra"}”): ${display.size}px ${display.family}, peso ${display.weight}, line-height ${display.lineHeight}, tracking ${display.letterSpacing}em${display.transform ? `, transform ${display.transform}` : ""}${display.italic ? ", itálica" : ""}${mobileDisplay ? ` (móvil: ${mobileDisplay.size}px ${mobileDisplay.family}, peso ${mobileDisplay.weight}, line-height ${mobileDisplay.lineHeight}, tracking ${mobileDisplay.letterSpacing}em)` : ""}.`, "");
+  }
   L.push(`## Secciones (${d.sections.length}) — página de ${d.page.heightVh} alturas de pantalla${m ? ` en escritorio, ${m.page.heightVh} en móvil` : ""}`, "");
   // Alineación móvil robusta: si el número de secciones coincide, emparejar por
   // índice; si no (mobile esconde/divide/colapsa una sección), emparejar por
