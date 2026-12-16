@@ -11,7 +11,6 @@
 
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { GoogleGenerativeAI } from "@google/generative-ai";
 
 // Máximo de imágenes que enviamos a visión (control de costo/latencia).
 const MAX_VISION_IMAGES = 5;
@@ -53,6 +52,7 @@ export async function interpretEvidence({ evidence, niche, knowledgeMatrix, scre
 
     if (useGemini) {
       usedModel = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+      const { GoogleGenerativeAI } = await import("@google/generative-ai");
       const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
       const model = genAI.getGenerativeModel({ model: usedModel, systemInstruction: systemMsg });
       const parts = [];
@@ -232,7 +232,7 @@ async function selectKeyScreenshots(screenshotsPath) {
   return result;
 }
 
-function buildEvidenceSummary(evidence, knowledgeMatrix) {
+export function buildEvidenceSummary(evidence, knowledgeMatrix = {}) {
   const insp = evidence.inspection || evidence || {};
 
   const sections = Array.isArray(insp.sections) ? insp.sections : [];
@@ -249,6 +249,12 @@ function buildEvidenceSummary(evidence, knowledgeMatrix) {
 
   summary.push(`TECNOLOGÍAS DETECTADAS: ${technologies.join(", ") || "Ninguna específica"}`);
   summary.push(`SECCIONES: ${sections.length} secciones mayores`);
+  const hero = sections.find((section) => section.role === "hero") || sections[0];
+  const heroHeading = hero?.headings?.[0] || hero?.elements?.find((element) => /^h[1-3]$/i.test(element.tag || element.k || ""));
+  if (hero) {
+    summary.push(`HERO MEDIDO: role=${hero.role || "first-section"}; top=${hero.top ?? "?"}px; height=${hero.height ?? "?"}px (${hero.hVh ?? "?"} viewport-heights); columns=${hero.cols ?? "?"}; align=${hero.align || "unknown"}; background=${hero.bg || "unknown"}; media=${hero.bgMedia ? "large media detected" : "no dominant media detected"}.`);
+    if (heroHeading) summary.push(`TITULAR HERO MEDIDO: ${JSON.stringify({ text: heroHeading.text, xPct: heroHeading.xPct, widthPct: heroHeading.widthPct, yPct: heroHeading.yPct, heightPct: heroHeading.heightPct, fontSize: heroHeading.fs || heroHeading.fontSize, family: heroHeading.family, weight: heroHeading.weight, lineHeight: heroHeading.lineHeight, align: heroHeading.align })}`);
+  }
   summary.push(`MOTION RECIPES: ${motionRecipes.length} animaciones scroll-linked`);
   summary.push(`HOVER EFFECTS: ${hoverEffects.length} interacciones hover detectadas`);
 
@@ -311,16 +317,14 @@ function buildEvidenceSummary(evidence, knowledgeMatrix) {
   return summary.join("\n");
 }
 
-function buildInterpretationPrompt(evidenceSummary, niche, hasImages) {
+export function buildInterpretationPrompt(evidenceSummary, niche, hasImages) {
   const visionBlock = hasImages ? `
 Se adjuntan ${hasImages ? "capturas" : "capturas"} REALES del sitio (hero desktop, sección media, mobile). Úsalas como GROUND TRUTH VISUAL. Descríbelas con precisión de ingeniero inverso.
 ` : "";
 
   return `Eres un arquitecto senior de experiencias web premium.
 Tienes evidencia técnica extraída de un sitio de referencia${hasImages ? " MÁS capturas reales del mismo" : ""}.
-Tu objetivo: interpretar lo que Playwright PUDO y NO PUDO capturar,
-inferir patrones premium no visibles en el DOM, y generar directivas
-técnicas específicas para recrear el nivel de experiencia en el nicho: "${niche}".
+Tu objetivo: describir evidencia observada y señalar límites de captura para el nicho: "${niche}". No inventes motion, interacciones, 3D ni recursos ausentes. Las inferencias deben quedar explícitamente etiquetadas como hipótesis, separadas de hechos observados.
 ${visionBlock}
 EVIDENCIA EXTRAÍDA:
 ${evidenceSummary}
@@ -329,7 +333,7 @@ Responde con ESTRICTAMENTE esta estructura:
 
 ## DESCRIPCIÓN VISUAL
 [Solo si hay capturas. Descripción EXACTA y técnica de lo que ves, en estos puntos:]
-- Composición general del hero (grid implícito, alineación, peso visual, asimetría/simetría)
+- Composición del hero: posición relativa y anchura del titular frente a medios/CTA, columnas, alineación, altura, balance y límites del encuadre. Contrasta siempre lo visible con las métricas HERO MEDIDO; no estimes dimensiones que no estén en evidencia.
 - Tratamiento tipográfico del título principal (tamaño relativo al viewport, peso, tracking aparente, alineación, si ocupa múltiples líneas, mixed serif/sans)
 - Paleta PERCIBIDA (background dominante, color de acento, mood general: claro/oscuro/cálido/frío)
 - Estilo de imagery (fotografía editorial / 3D / ilustración / minimal / texturas / video)
@@ -341,21 +345,14 @@ Responde con ESTRICTAMENTE esta estructura:
 ## INTERPRETACIÓN TÉCNICA
 [qué hace realmente este sitio más allá del DOM visible - 2-3 párrafos técnicos]
 
-## PATRONES INFERIDOS
-- [técnica premium probable #1 no visible en DOM pero inferida del stack]
-- [técnica premium probable #2]
-- [técnica premium probable #3]
-- [continuación según sea necesario...]
+## OBSERVACIONES DE MOTION E INTERACCIÓN
+- [solo comportamiento respaldado por evidencia dinámica o DOM/CSS; indicar fuente y confianza]
 
-## DIRECTIVAS DE NICHO: ${niche}
-- [cómo adaptar patrón #1 específicamente para ${niche}]
-- [cómo adaptar patrón #2 específicamente para ${niche}]
-- [continuación...]
+## HIPÓTESIS (NO USAR COMO REQUISITO DE BUILD)
+- [solo hipótesis justificadas por una señal concreta; si no hay señales, escribir “ninguna”]
 
 ## GAPS DE EXTRACCIÓN
-- [qué no pudiste ver y por qué importa #1]
-- [qué no pudiste ver y por qué importa #2]
-- [continuación...]
+- [qué no se pudo observar, por qué, y qué captura/acción adicional lo resolvería]
 
 Sé específico, técnico, ejecutable. Sin frases genéricas. Usa terminología de ingeniería frontend senior.`;
 }
@@ -384,6 +381,14 @@ function parseLlmResponse(rawContent) {
     } else if (trimmed.startsWith("## INTERPRETACIÓN TÉCNICA") || trimmed.startsWith("## INTERPRETACION TECNICA")) {
       if (currentSection && buffer.length) saveSection(result, currentSection, buffer);
       currentSection = "interpretation";
+      buffer = [];
+    } else if (trimmed.startsWith("## OBSERVACIONES DE MOTION E INTERACCIÓN") || trimmed.startsWith("## OBSERVACIONES DE MOTION E INTERACCION")) {
+      if (currentSection && buffer.length) saveSection(result, currentSection, buffer);
+      currentSection = "observations";
+      buffer = [];
+    } else if (trimmed.startsWith("## HIPÓTESIS") || trimmed.startsWith("## HIPOTESIS")) {
+      if (currentSection && buffer.length) saveSection(result, currentSection, buffer);
+      currentSection = "patterns";
       buffer = [];
     } else if (trimmed.startsWith("## PATRONES INFERIDOS")) {
       if (currentSection && buffer.length) saveSection(result, currentSection, buffer);
@@ -427,7 +432,9 @@ function saveSection(result, sectionName, buffer) {
   const content = buffer.join("\n").trim();
   if (!content) return;
 
-  if (sectionName === "interpretation") {
+  if (sectionName === "observations") {
+    result.observations = content.split("\n").filter((line) => line.trim().startsWith("-")).map((line) => line.replace(/^-\s*/, "").trim()).filter(Boolean);
+  } else if (sectionName === "interpretation") {
     result.interpretation = content;
   } else if (sectionName === "visualDescription") {
     result.visualDescription = content;

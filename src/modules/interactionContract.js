@@ -107,6 +107,35 @@ export async function probeInteractionContract(page) {
       });
     }
 
+    // Active observation is deliberately limited to reversible, non-destructive
+    // accordion/tab controls. Forms, links, purchases and navigation are never activated.
+    const snapshot = (root, trigger) => {
+      const read = (el) => el ? {
+        expanded: el.getAttribute("aria-expanded"), selected: el.getAttribute("aria-selected"),
+        hidden: el.hidden, display: getComputedStyle(el).display, visibility: getComputedStyle(el).visibility,
+        opacity: getComputedStyle(el).opacity, className: String(el.className || "").slice(0, 160)
+      } : null;
+      return { root: read(root), trigger: read(trigger), text: (root?.innerText || "").trim().slice(0, 180) };
+    };
+    for (const component of components) {
+      if (component.type !== "accordion" && component.type !== "tabs") continue;
+      try {
+        const root = document.querySelector(component.selector);
+        const activeTab = component.type === "tabs" ? root?.querySelector('[role="tab"][aria-selected="true"], .tab.active, button.active') : null;
+        const trigger = root?.querySelector(component.type === "tabs" ? '[role="tab"]:not([aria-selected="true"]), .tab:not(.active), button:not([aria-selected="true"])' : "button, [role=button], summary");
+        if (!root || !trigger || trigger.disabled) continue;
+        const before = snapshot(root, trigger);
+        trigger.click();
+        const after = snapshot(root, trigger);
+        const changed = JSON.stringify(before) !== JSON.stringify(after);
+        // Restore reversible controls to their original state after observing them.
+        if (changed && component.type === "accordion") trigger.click();
+        if (changed && component.type === "tabs" && activeTab && activeTab !== trigger) activeTab.click();
+        component.observation = { status: changed ? "observed-change" : "no-change-observed", trigger: (trigger.innerText || trigger.getAttribute("aria-label") || trigger.tagName).trim().slice(0, 60), before, after };
+      } catch { component.observation = { status: "probe-failed" }; }
+    }
+    for (const component of components) component.evidence = component.observation ? "actively-observed" : "dom-inferred";
+
     return {
       components,
       summary: {

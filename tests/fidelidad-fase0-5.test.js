@@ -99,6 +99,29 @@ test("Fase 3: un build sin contrato de interacciones se penaliza", () => {
   assert.ok(report.dimensions.interaction < 100, `interaction ${report.dimensions.interaction}`);
 });
 
+test("Fase 3: comparison penalizes a component that fails to reproduce an observed interaction", () => {
+  const ref = makeFp({ desktop: { interactionContract: { components: [{ type: "accordion", selector: ".faq", observation: { status: "observed-change", trigger: "Question" } }] } } });
+  const build = makeFp({ desktop: { interactionContract: { components: [{ type: "accordion", selector: ".faq", observation: { status: "no-change-observed" } }] } } });
+  const report = compareFingerprints(ref, build);
+  assert.ok(report.issues.some((issue) => /no reprodujo el cambio observado/i.test(issue.title)));
+  assert.ok(report.dimensions.interaction < 100);
+});
+
+// ---------- Evidencia observada frente a inferida ----------
+test("El handoff distingue evidencia interactiva observada de inferida y prohíbe inventar motion", () => {
+  const fp = {
+    version: 1, url: "https://ref.example",
+    viewports: { desktop: makeVp({ interactionContract: { components: [
+      { type: "accordion", selector: ".faq", evidence: "actively-observed", observation: { status: "observed-change", trigger: "Pregunta", before: { root: { expanded: "false" } }, after: { root: { expanded: "true" } } } },
+      { type: "carousel", selector: ".carousel", evidence: "dom-inferred", note: "Carrusel detectado por DOM" },
+    ] } }) }, errors: [],
+  };
+  const prompt = composeKitPrompt({ fingerprint: fp, niche: "test", url: fp.url });
+  assert.match(prompt, /cambio observado al activar el control/i);
+  assert.match(prompt, /detección por DOM/i);
+  assert.match(prompt, /no añadas motion complejo o 3D/i);
+});
+
 // ---------- Fase 2 + 3: prompt del kit ----------
 test("Fase 1+2+3: el prompt del kit incluye recetas de imágenes, tipografía fluida e interacciones", () => {
   const fp = {
