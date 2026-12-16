@@ -116,20 +116,68 @@ function compareStructure(R, B, pairs, issues, vp) {
   return clamp01((0.8 * (s / total) + 0.2 * pageRatio) * overflow);
 }
 
+function compareFixedLayout(R, B, issues, vp) {
+  const reference = R.fixedElements || [];
+  const generated = B.fixedElements || [];
+  if (!reference.length && !generated.length) return null;
+  const width = R.viewport?.width || 1, height = R.viewport?.height || 1;
+  if (reference.length && !generated.length) {
+    issues.push({ severity: "high", dimension: "layout", viewport: vp, section: null, title: "Falta la navegación o elemento flotante", expected: `${reference.length} elemento(s) ${reference.map((e) => e.position).join(", ")}`, actual: "ninguno detectado", weight: 0.15 });
+    return 0;
+  }
+  const scores = [];
+  for (let i = 0; i < reference.length; i++) {
+    const r = reference[i];
+    const g = generated[i];
+    if (!g) {
+      scores.push(0);
+      continue;
+    }
+    const x = clamp01(1 - Math.abs((r.x || 0) / width - (g.x || 0) / width) / 0.18);
+    const y = clamp01(1 - Math.abs((r.y || 0) / height - (g.y || 0) / height) / 0.18);
+    const w = ratio((r.w || 0) / width, (g.w || 0) / width, 0.02);
+    const h = ratio((r.h || 0) / height, (g.h || 0) / height, 0.02);
+    const score = wavg([[x, 0.25], [y, 0.25], [w, 0.30], [h, 0.20]]);
+    scores.push(score);
+    if (score < 0.8) issues.push({
+      severity: score < 0.55 ? "high" : "medium", dimension: "layout", viewport: vp, section: null,
+      title: `Elemento flotante ${i + 1}: posición y tamaño`,
+      expected: `${r.position} x${r.x}px y${r.y}px · ${r.w}×${r.h}px`,
+      actual: `${g.position} x${g.x}px y${g.y}px · ${g.w}×${g.h}px`, weight: 0.12 * (1 - score),
+    });
+  }
+  return wavg(scores.map((score) => [score, 1]));
+}
+
 function compareLayout(R, B, pairs, issues, vp) {
   const items = [];
   for (const [a, b] of pairs) {
     if (a === null || b === null) continue;
     const r = R.sections[a], g = B.sections[b];
+    const L = label(r);
     const w = Math.min(1.5, Math.max(0.2, r.hVh));
     const hS = ratio(r.hVh, g.hVh, 0.05), cS = ratio(r.cols, g.cols);
     const aS = r.align && g.align ? (r.align === g.align ? 1 : 0.4) : null;
     const pt = r.padTop !== null && g.padTop !== null ? ratio(r.padTop, g.padTop, 24) : null;
     const pb = r.padBottom !== null && g.padBottom !== null ? ratio(r.padBottom, g.padBottom, 24) : null;
     const mS = !!r.bgMedia === !!g.bgMedia ? 1 : 0.3;
-    const score = wavg([[hS, 0.35], [cS, 0.2], [aS, 0.12], [pt, 0.12], [pb, 0.08], [mS, 0.13]]);
+    const rHead = r.headings?.[0], bHead = g.headings?.[0];
+    let headline = null;
+    if (rHead) {
+      if (!bHead) {
+        headline = 0;
+        issues.push({ severity: "high", dimension: "layout", viewport: vp, section: a, title: `${L}: falta el titular principal`, expected: `${rHead.tag} · ${rHead.size}px · ${rHead.lines} línea(s)`, actual: "no se detectó titular", weight: w * 0.18 });
+      } else {
+        const center = clamp01(1 - Math.abs((rHead.cx ?? 0.5) - (bHead.cx ?? 0.5)) / 0.2);
+        const width = rHead.widthPct != null && bHead.widthPct != null ? ratio(rHead.widthPct, bHead.widthPct, 0.02) : null;
+        const y = rHead.yPct != null && bHead.yPct != null ? clamp01(1 - Math.abs(rHead.yPct - bHead.yPct) / 0.2) : null;
+        const height = rHead.heightPct != null && bHead.heightPct != null ? ratio(rHead.heightPct, bHead.heightPct, 0.02) : null;
+        headline = wavg([[center, 0.25], [width, 0.35], [y, 0.2], [height, 0.2]]);
+        if (headline < 0.8) issues.push({ severity: headline < 0.55 ? "high" : "medium", dimension: "layout", viewport: vp, section: a, title: `${L}: posición y proporción del titular`, expected: `centro ${Math.round((rHead.cx ?? 0.5) * 100)}%, ancho ${rHead.widthPct == null ? "N/D" : Math.round(rHead.widthPct * 100)}% del viewport`, actual: `centro ${Math.round((bHead.cx ?? 0.5) * 100)}%, ancho ${bHead.widthPct == null ? "N/D" : Math.round(bHead.widthPct * 100)}% del viewport`, weight: w * 0.18 * (1 - headline) });
+      }
+    }
+    const score = wavg([[hS, 0.30], [cS, 0.18], [aS, 0.10], [pt, 0.10], [pb, 0.07], [mS, 0.10], [headline, 0.15]]);
     items.push([score, w]);
-    const L = label(r);
     if (hS < 0.8) issues.push({ severity: hS < 0.55 ? "high" : "medium", dimension: "layout", viewport: vp, section: a, title: `${L}: altura distinta`, expected: `${r.hVh} × alto de pantalla (${r.height}px)`, actual: `${g.hVh} × (${g.height}px)`, weight: w * 0.35 * (1 - hS) });
     if (cS < 0.99) issues.push({ severity: "high", dimension: "layout", viewport: vp, section: a, title: `${L}: número de columnas distinto`, expected: `${r.cols} columna(s)`, actual: `${g.cols}`, weight: w * 0.2 * (1 - cS) });
     if (aS !== null && aS < 1) issues.push({ severity: "medium", dimension: "layout", viewport: vp, section: a, title: `${L}: alineación del titular`, expected: r.align, actual: g.align, weight: w * 0.07 });
@@ -170,10 +218,30 @@ function compareTypography(R, B, pairs, issues, vp) {
     if (tS < 0.6) issues.push({ severity: "medium", dimension: "typography", viewport: vp, section: null, title: `Tracking (letter-spacing) de ${name}`, expected: `${r.letterSpacing}em`, actual: `${g.letterSpacing}em`, weight: wt * 0.1 * (1 - tS) * 2 });
     if (!uS) issues.push({ severity: "low", dimension: "typography", viewport: vp, section: null, title: `text-transform de ${name}`, expected: r.transform || "none", actual: g.transform || "none", weight: wt * 0.05 });
   }
-  if (R.type?.display && B.type?.display) {
-    const dS = ratio(R.type.display.size, B.type.display.size);
-    items.push([dS, 2]);
-    if (dS < 0.85) issues.push({ severity: "high", dimension: "typography", viewport: vp, section: null, title: "Tamaño del texto más grande de la página", expected: `${R.type.display.size}px ("${R.type.display.sample}")`, actual: `${B.type.display.size}px`, weight: (2 / 12) * (1 - dS) });
+  if (R.type?.display) {
+    const r = R.type.display;
+    const g = B.type?.display;
+    if (!g) {
+      items.push([0, 2]);
+      issues.push({ severity: "high", dimension: "typography", viewport: vp, section: null, title: "Falta el texto display de mayor tamaño", expected: `${r.size}px ${r.family} (\"${r.sample}\")`, actual: "no se detectó texto display", weight: 2 / 12 });
+    } else {
+      const size = r.size != null ? (g.size != null ? ratio(r.size, g.size) : 0) : null;
+      const family = r.family ? (g.family ? familySim(r, g) : 0) : null;
+      const weight = r.weight != null ? (g.weight != null ? clamp01(1 - Math.abs(r.weight - g.weight) / 400) : 0) : null;
+      const lineHeight = r.lineHeight != null ? (g.lineHeight != null ? clamp01(1 - Math.abs(r.lineHeight - g.lineHeight) / 0.5) : 0) : null;
+      const tracking = r.letterSpacing != null ? (g.letterSpacing != null ? clamp01(1 - Math.abs(r.letterSpacing - g.letterSpacing) / 0.06) : 0) : null;
+      const transform = r.transform != null ? ((r.transform || "") === (g.transform || "") ? 1 : 0) : null;
+      const italic = r.italic != null ? (Boolean(r.italic) === Boolean(g.italic) ? 1 : 0) : null;
+      const displayScore = wavg([[size, 0.32], [family, 0.24], [weight, 0.10], [lineHeight, 0.10], [tracking, 0.10], [transform, 0.08], [italic, 0.06]]);
+      if (displayScore !== null) items.push([displayScore, 2]);
+      if (size < 0.85) issues.push({ severity: "high", dimension: "typography", viewport: vp, section: null, title: "Tamaño del texto display más grande", expected: `${r.size}px (\"${r.sample}\")`, actual: `${g.size}px`, weight: (2 / 12) * 0.32 * (1 - size) * 2 });
+      if (family < 0.9) issues.push({ severity: "high", dimension: "typography", viewport: vp, section: null, title: "Familia del texto display", expected: `${r.family}${r.generic ? ` (${r.generic})` : ""}`, actual: `${g.family}${g.generic ? ` (${g.generic})` : ""}`, weight: (2 / 12) * 0.24 * (1 - family) * 2 });
+      if (weight < 0.75) issues.push({ severity: "medium", dimension: "typography", viewport: vp, section: null, title: "Peso del texto display", expected: `${r.weight}`, actual: `${g.weight}`, weight: (2 / 12) * 0.10 * (1 - weight) * 2 });
+      if (lineHeight < 0.7) issues.push({ severity: "medium", dimension: "typography", viewport: vp, section: null, title: "Interlineado del texto display", expected: `${r.lineHeight}`, actual: `${g.lineHeight}`, weight: (2 / 12) * 0.10 * (1 - lineHeight) * 2 });
+      if (tracking < 0.6) issues.push({ severity: "medium", dimension: "typography", viewport: vp, section: null, title: "Tracking del texto display", expected: `${r.letterSpacing}em`, actual: `${g.letterSpacing}em`, weight: (2 / 12) * 0.10 * (1 - tracking) * 2 });
+      if (!transform) issues.push({ severity: "medium", dimension: "typography", viewport: vp, section: null, title: "Transformación del texto display", expected: r.transform || "none", actual: g.transform || "none", weight: (2 / 12) * 0.08 });
+      if (!italic) issues.push({ severity: "low", dimension: "typography", viewport: vp, section: null, title: "Estilo del texto display", expected: r.italic ? "itálica" : "normal", actual: g.italic ? "itálica" : "normal", weight: (2 / 12) * 0.06 });
+    }
   }
   const secItems = [];
   for (const [a, b] of pairs) {
@@ -486,9 +554,11 @@ function checkInteractionContract(R, B, issues, vp) {
 function compareViewport(R, B, vp, ignore) {
   const issues = [];
   const pairs = alignSections(R.sections, B.sections);
+  const sectionLayout = compareLayout(R, B, pairs, issues, vp);
+  const fixedLayout = compareFixedLayout(R, B, issues, vp);
   const dims = {
     structure: compareStructure(R, B, pairs, issues, vp),
-    layout: compareLayout(R, B, pairs, issues, vp),
+    layout: fixedLayout === null ? sectionLayout : wavg([[sectionLayout, 0.85], [fixedLayout, 0.15]]),
     typography: compareTypography(R, B, pairs, issues, vp),
     color: compareColor(R, B, pairs, issues, vp),
     motion: compareMotion(R, B, pairs, issues, vp),
