@@ -11,7 +11,7 @@ export async function generateMasterPrompt({ url, niche, inspection, motionAnaly
     url,
     clientBrief: clientBrief || evidence.clientBrief || null,
     llmInterpretation: llmInterpretation || null,
-    fidelityScore: evidence.fidelityScore || null,
+    extractionCompletenessScore: evidence.extractionCompletenessScore || null,
     designLanguage: evidence.designLanguage || null,
     pixelPalette: evidence.pixelPalette || null,
     spacing: evidence.spacing || null,

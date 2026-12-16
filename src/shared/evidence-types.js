@@ -6,7 +6,8 @@ export default {};
  * @property {string} niche
  * @property {string} generatedAt
  * @property {Inspection} inspection
- * @property {FidelityScore} fidelityScore
+ * @property {FidelityScore} [extractionCompletenessScore] - Evidence coverage, never build similarity.
+ * @deprecated Legacy runs may contain a `fidelityScore`; treat it only as extraction coverage.
  * @property {MotionAnalysis} motionAnalysis
  * @property {ConversionPlan} conversionPlan
  * @property {Object} knowledgeMatrix

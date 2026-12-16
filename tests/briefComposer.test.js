@@ -43,6 +43,13 @@ describe("composeMegaBrief with full evidence", () => {
     assert.ok(brief.includes("#ff6600") || brief.includes("#000"), "Should include extracted colors");
   });
 
+  it("requires functional controls and responsive verification in the build handoff", async () => {
+    const brief = await composeMegaBrief(minimalEvidence(), "compact");
+    assert.match(brief, /Every visible control has a working, keyboard-accessible behavior/);
+    assert.match(brief, /intermediate widths/);
+    assert.match(brief, /no dead buttons/);
+  });
+
   it("includes conversion plan paradigm", async () => {
     const evidence = minimalEvidence();
     evidence.conversionPlan.paradigm = "Trust first, convert later.";
@@ -73,17 +80,17 @@ describe("composeMegaBrief with full evidence", () => {
 });
 
 describe("fidelity propagation — Bug A/B/C fixes", () => {
-  it("Bug A: fidelityScore=85 suppresses BAJA CONFIANZA prefix", async () => {
+  it("extraction coverage=85 suppresses the low-evidence warning", async () => {
     const evidence = minimalEvidence();
-    evidence.fidelityScore = { overall: 85, label: "Surgical brief", breakdown: { motionConfidence: 0.9, visualCoverage: 0.9, tokenConfidence: 1 } };
+    evidence.extractionCompletenessScore = { overall: 85, label: "High extraction coverage", breakdown: { motionConfidence: 0.9, visualCoverage: 0.9, tokenConfidence: 1 } };
     const brief = await composeMegaBrief(evidence, "compact");
     assert.ok(!brief.includes("BAJA CONFIANZA"), "Score 85 should not produce BAJA CONFIANZA");
     assert.ok(!brief.includes("DATOS PARCIALES"), "Score 85 should not produce DATOS PARCIALES");
   });
 
-  it("Bug A: fidelityScore=0 triggers BAJA CONFIANZA prefix", async () => {
+  it("zero extraction coverage triggers the low-evidence warning", async () => {
     const evidence = minimalEvidence();
-    evidence.fidelityScore = { overall: 0, label: "No data", breakdown: {} };
+    evidence.extractionCompletenessScore = { overall: 0, label: "No data", breakdown: {} };
     const brief = await composeMegaBrief(evidence, "compact");
     assert.ok(brief.includes("BAJA CONFIANZA"), "Score 0 should produce BAJA CONFIANZA");
   });

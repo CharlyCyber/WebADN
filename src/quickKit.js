@@ -98,7 +98,7 @@ export async function runQuickKit(config) {
       : null,
   });
   await Promise.all([
-    writeFile(join(paths.runPath, "run.json"), JSON.stringify({ url: config.url, niche, generatedAt, fidelityScore: 0, technologies: [] })),
+    writeFile(join(paths.runPath, "run.json"), JSON.stringify({ url: config.url, niche, generatedAt, extractionCompletenessScore: null, technologies: [] })),
     // prompt.md marca el run como completo para la caché de extracciones recientes.
     writeFile(join(paths.runPath, "prompt.md"), kit.prompt),
   ]);

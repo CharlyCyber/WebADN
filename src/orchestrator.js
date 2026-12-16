@@ -6,7 +6,6 @@ import { applyConversionStrategy } from "./modules/conversionBrain.js";
 import { generateMasterPrompt } from "./modules/promptGenerator.js";
 import { createRunFolder, ensureRunFolders, saveEvidence, saveRunMeta, savePrompt, findRecentRun, pruneOldRuns, updateRunsIndex } from "./support/artifacts.js";
 import { computeVisualRhythm } from "./modules/visualDiff.js";
-import { computeFidelityScore } from "./modules/fidelityScore.js";
 import { computeExtractionCompletenessScore } from "./modules/extractionCompletenessScore.js";
 import { classifyDesignLanguage } from "./modules/localVisionHeuristics.js";
 import { tryLocalLlm } from "./modules/localLlmAdapter.js";
@@ -46,7 +45,7 @@ export async function runOrchestrator(config) {
   const cacheHit = pipelineContext.data.cacheCheck?.cached;
   if (cacheHit) return cacheHit;
 
-  // buildReferenceIR va AFTER pixelAndSpacing y designAndFidelity para que la
+  // buildReferenceIR va AFTER pixelAndSpacing y designAndCoverage para que la
   // IR incluya pixelPalette, spacing y designLanguage (antes quedaba incompleta).
   const pipeline = [
     { name: 'robotsCheck', fn: runRobotsCheck },
@@ -54,7 +53,7 @@ export async function runOrchestrator(config) {
     { name: 'analysis', fn: runAnalysis },
     { name: 'fingerprint', fn: runFingerprint },
     { name: 'pixelAndSpacing', fn: runPixelAndSpacing },
-    { name: 'designAndFidelity', fn: runDesignAndFidelity },
+    { name: 'designAndCoverage', fn: runDesignAndCoverage },
     { name: 'buildReferenceIR', fn: runBuildReferenceIR },
     { name: 'llmInterpretation', fn: runLlmInterpretation },
     { name: 'saveArtifacts', fn: runSaveArtifacts },
@@ -83,7 +82,9 @@ export async function runOrchestrator(config) {
     artifactPath: pipelineContext.data.saveArtifacts?.artifactPath,
     evidence: pipelineContext.data.saveArtifacts?.evidence,
     referenceExperienceIR: pipelineContext.data.saveArtifacts?.evidence?.referenceExperienceIR,
-    fidelityScore: pipelineContext.data.saveArtifacts?.evidence?.fidelityScore,
+    extractionCompletenessScore: pipelineContext.data.saveArtifacts?.evidence?.extractionCompletenessScore,
+    // Deprecated compatibility field: extraction completeness is not similarity.
+    fidelityScore: null,
     kit: pipelineContext.data.buildKit?.kit || null
   };
 }
@@ -103,7 +104,14 @@ async function runCacheCheck(ctx, config) {
         kit = { run: basename(recentPath), path: join(recentPath, KIT_DIR), prompt: await readFile(join(recentPath, KIT_DIR, "PROMPT.md"), "utf8") };
       } catch { /* run anterior al kit */ }
       return {
-        cached: { prompt, artifactPath: recentPath, evidence, fidelityScore: evidence.fidelityScore, kit }
+        cached: {
+          prompt,
+          artifactPath: recentPath,
+          evidence,
+          extractionCompletenessScore: evidence.extractionCompletenessScore || null,
+          fidelityScore: null,
+          kit
+        }
       };
     } catch (err) {
       config.onProgress?.({ step: "cache-error", message: "Fallo al leer cache local, procediendo a extraccion nueva..." });
@@ -264,30 +272,31 @@ async function runPixelAndSpacing(ctx, config) {
   return {};
 }
 
-async function runDesignAndFidelity(ctx, config) {
+async function runDesignAndCoverage(ctx, config) {
   const { evidence, effectivePreset, inspection } = ctx.data;
 
-  let designLanguage, fidelityScore;
+  let designLanguage, extractionCompletenessScore;
   try {
-    [designLanguage, fidelityScore] = await Promise.all([
+    [designLanguage, extractionCompletenessScore] = await Promise.all([
       classifyDesignLanguage(evidence),
-      computeFidelityScore(evidence)
+      computeExtractionCompletenessScore(evidence)
     ]);
   } catch (err) {
-    log("error", "designAndFidelity", "Fallo análisis de diseño o fidelidad", { error: err.message });
+    log("error", "designAndCoverage", "Fallo análisis de diseño o cobertura de extracción", { error: err.message });
     if (!designLanguage) designLanguage = { label: "unknown", confidence: 0, signals: [] };
-    if (!fidelityScore) fidelityScore = { overall: 0, label: "Extraction failed", breakdown: {}, missingEvidence: ["designAndFidelity"] };
+    if (!extractionCompletenessScore) extractionCompletenessScore = { overall: 0, label: "Extraction failed", breakdown: {}, missingEvidence: ["designAndCoverage"] };
   }
 
   evidence.designLanguage = designLanguage;
-  evidence.extractionCompletenessScore = fidelityScore;
-  evidence.fidelityScore = fidelityScore;
+  evidence.extractionCompletenessScore = extractionCompletenessScore;
+  // Similarity is only produced by compare (reference vs. generated build).
+  evidence.fidelityScore = null;
   evidence.fidelityLevel = effectivePreset === "surgical" ? "surgical" : effectivePreset === "fast" ? "compact" : "standard";
 
   // Categorización automática del sitio
   if (inspection) {
     evidence.siteCategory = classifySiteCategory(inspection);
-    log("info", "designAndFidelity", "Categoría del sitio: " + (evidence.siteCategory?.label || "unknown"));
+    log("info", "designAndCoverage", "Categoría del sitio: " + (evidence.siteCategory?.label || "unknown"));
   }
 
   return {};
@@ -387,7 +396,7 @@ async function runGeneratePrompt(ctx, config) {
   await savePrompt(paths.runPath, masterPrompt, evidence, config.niche, config.url);
   log("info", "orchestrator", `Prompt guardado en ${Date.now() - saveStart}ms`);
 
-  log("info", "orchestrator", "Extraccion completada", { path: paths.runPath, fidelity: evidence.fidelityScore?.overall });
+  log("info", "orchestrator", "Extraccion completada", { path: paths.runPath, extractionCompleteness: evidence.extractionCompletenessScore?.overall });
 
   return masterPrompt;
 }
@@ -504,7 +513,7 @@ function buildLlmSummary(evidence) {
   parts.push("Motion recipes: " + (insp.motionRecipes || []).length);
   parts.push("CSS complexity: " + (insp.cssFeatures?.complexityScore || 0) + "/100");
   parts.push("Design language: " + (evidence.designLanguage?.label || "unknown"));
-  parts.push("Fidelity score: " + (evidence.fidelityScore?.overall || 0));
+  parts.push("Extraction completeness (evidence coverage, not build similarity): " + (evidence.extractionCompletenessScore?.overall || 0) + "/100");
 
   return parts.join("\n");
 }

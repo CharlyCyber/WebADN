@@ -40,6 +40,8 @@ function composeAcceptanceCriteria(inspection, niche) {
 The implementation is not accepted unless:
 - The hero communicates value without scrolling.
 - ${sectionCount > 0 ? `All ${sectionCount} sections match the extracted layout rhythm.` : "Desktop and mobile match the reference layout rhythm."}
+- Responsive behavior is verified at the captured desktop/mobile viewports and intermediate widths; no clipped content or unintended horizontal scrolling.
+- Every visible control has a working, keyboard-accessible behavior; no dead buttons, placeholder links, or fake-success form submissions. If a backend/action is unavailable, state that limitation instead of pretending it works.
 - All scroll animations have reduced-motion alternatives.
 - ${inspection.webgl?.webglCount > 0 ? "WebGL/canvas is lazy-loaded and never contains critical text." : "No blocking render resources on initial paint."}
 - Primary CTA is visible above the fold on desktop and mobile.

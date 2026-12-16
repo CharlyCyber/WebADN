@@ -10,7 +10,7 @@ export function buildReferenceExperienceIR(evidence) {
   const structure = evidence.inspection?.sectionStructure || [];
 
   // Tokens globales: ahora buildReferenceIR corre AFTER pixelAndSpacing y
-  // designAndFidelity, así que la IR incluye la paleta pixel, la escala de
+  // designAndCoverage, así que la IR incluye la paleta pixel, la escala de
   // espaciado y el lenguaje de diseño (antes quedaba vacía).
   ir.globalTokens = {
     pixelPalette: evidence.pixelPalette || null,
