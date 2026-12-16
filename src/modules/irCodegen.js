@@ -33,7 +33,7 @@ export function generateFromIR(evidence, niche, url) {
   const sourceUrl = new URL(url).hostname;
 
   const html = buildHTML(sections, structure, niche, palette);
-  const css = buildCSS(sections, structure, styles, tokens, spacing, recipes, palette, fontStack);
+  const css = buildCSS(sections, structure, styles, tokens, spacing, recipes, hovers, palette, fontStack);
   const js = buildJS(recipes, hovers);
 
   return { html, css, js, sourceUrl };
@@ -127,7 +127,7 @@ function buildSectionChildren(role, children, sectionIndex) {
   }).join("\n");
 }
 
-function buildCSS(sections, structure, styles, tokens, spacing, recipes, palette, fontStack) {
+function buildCSS(sections, structure, styles, tokens, spacing, recipes, hovers, palette, fontStack) {
   const parts = [];
 
   parts.push(`/* Generated from IR - Design DNA Compiler */
@@ -320,6 +320,10 @@ ${h.selector}:hover {
   section { padding: 2rem 0; }
 }`);
   }
+
+  // Explicit CSS fallback complements the JS reduced-motion guard and keeps
+  // imported reference keyframes/transitions from overriding the user setting.
+  parts.push(`\n@media (prefers-reduced-motion: reduce) {\n  *, *::before, *::after {\n    scroll-behavior: auto !important;\n    animation-duration: 0.01ms !important;\n    animation-iteration-count: 1 !important;\n    transition-duration: 0.01ms !important;\n  }\n}`);
 
   return parts.join("\n");
 }

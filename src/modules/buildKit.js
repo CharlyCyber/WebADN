@@ -218,8 +218,9 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, 
   L.push("   **Imágenes:** no inventes URLs externas (p. ej. Unsplash/hotlink suelen estar rotas o bloqueadas). Usa SIEMPRE una de estas fuentes funcionales, con las dimensiones del plano: (a) `https://picsum.photos/seed/<único>/<ancho>/<alto>` para fotografías reales; (b) un `<svg>` inline autocontenido para iconos, logotipos y gráficos (usar `currentColor`, `stroke`, `viewBox`); (c) si necesitas un color de fondo solo, usa un `div` con el color medido. Para cada `<img>` setea `width`/`height` (evita CLS), `loading=\"lazy\"`, `decoding=\"async\"`, y respeta `object-fit`/`object-position` del plano.");
   L.push("4. **Fuentes:** carga las mismas familias que la referencia cuando sean de uso libre (ver «Tipografía»). Solo si la familia exacta no lo es, elige la alternativa libre más parecida de la misma clasificación (serif/sans/mono) y ajusta tamaño y tracking para igualar la mancha.");
   L.push("5. **Responsive:** el diseño móvil (390px) está medido aparte; respeta sus valores, no los derives del escritorio.");
-  L.push("6. Respeta `prefers-reduced-motion` y anima solo `transform`/`opacity`/`clip-path`.");
-  L.push("7. **Orden de trabajo:** (a) variables de color, tipografía y radios; (b) esqueleto de secciones con sus alturas y fondos; (c) cada sección siguiendo su plano, primero en escritorio y luego en móvil; (d) animaciones y scroll; (e) hovers. No añadas secciones, adornos ni efectos que no estén medidos aquí.", "");
+  L.push("6. Respeta `prefers-reduced-motion` y anima solo `transform`/`opacity`/`clip-path`; verifica que reveals y transiciones sigan siendo accesibles con movimiento reducido.");
+  L.push("7. Evidencia primero: replica como observado solo lo medido. Distingue observaciones directas de inferencias DOM/CSS; si una interacción no cambió en la prueba, no inventes su comportamiento. No añadas motion complejo o 3D sin evidencia visual/técnica.");
+  L.push("8. **Orden de trabajo:** (a) variables de color, tipografía y radios; (b) esqueleto de secciones con sus alturas y fondos; (c) cada sección siguiendo su plano, primero en escritorio y luego en móvil; (d) animaciones y scroll; (e) hovers. No añadas secciones, adornos ni efectos que no estén medidos aquí.", "");
   L.push("## Verificación (obligatoria)", "");
   L.push("El resultado se mide con la misma sonda que midió la referencia: publica el sitio y pega su URL en la pestaña «Medir» del panel de WebADN (o, con terminal, ejecuta el comando):", "", "```bash", "webadn compare --ref ./fingerprint.json --build http://localhost:5173", "```", "");
   L.push("Devuelve una puntuación 0-100 por dimensión y la lista de diferencias ordenada por impacto. **Objetivo: ≥ 85.** Corrige de arriba abajo, vuelve a medir y repite hasta alcanzarlo. Si trabajas en un chat sin terminal, entrega el código y pide al usuario que pegue el informe.", "");
@@ -310,6 +311,13 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, 
       if (c.count) extras.push(`${c.count} enlace(s)`);
       L.push(`${head}${extras.length ? ` (${extras.join(", ")})` : ""}`);
       if (c.note) L.push(`  - ${c.note}`);
+      const observation = c.observation;
+      if (observation) {
+        L.push(`  - Evidencia: ${observation.status === "observed-change" ? "cambio observado al activar el control" : observation.status === "no-change-observed" ? "no se observó cambio (no asumir comportamiento)" : "la prueba no pudo confirmar el cambio"}${observation.trigger ? `; control: “${observation.trigger}”` : ""}.`);
+        if (observation.before && observation.after) L.push(`  - Estado medido antes/después: ${JSON.stringify(observation.before)} → ${JSON.stringify(observation.after)}`);
+      } else {
+        L.push(`  - Evidencia: detección por DOM (${c.evidence || "no verificada"}); implementar solo comportamiento respaldado por la referencia visual o prueba directa.`);
+      }
     }
     L.push("");
   }

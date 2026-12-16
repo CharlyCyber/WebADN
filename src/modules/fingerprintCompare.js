@@ -538,15 +538,23 @@ function checkInteractionContract(R, B, issues, vp) {
   const refComps = R.interactionContract?.components || [];
   const buildComps = B.interactionContract?.components || [];
   if (!refComps.length && !buildComps.length) return 1;
-  const buildTypes = new Set(buildComps.map((c) => c.type));
+  const remaining = [...buildComps];
   let missing = 0;
   for (const c of refComps) {
-    if (!buildTypes.has(c.type)) {
+    const index = remaining.findIndex((candidate) => candidate.type === c.type);
+    if (index < 0) {
       missing++;
       issues.push({ severity: "high", dimension: "interaction", viewport: vp, section: null, title: `Falta el componente interactivo: ${c.type}`, expected: `${c.selector} (${c.note || "interactivo"})`, actual: "no se detectó en el build", weight: 0.2 * missing });
+      continue;
+    }
+    const [actual] = remaining.splice(index, 1);
+    const refObserved = c.observation?.status === "observed-change";
+    if (refObserved && actual.observation?.status !== "observed-change") {
+      missing++;
+      issues.push({ severity: "high", dimension: "interaction", viewport: vp, section: null, title: `La interacción ${c.type} no reprodujo el cambio observado`, expected: `Cambio observado al activar ${c.observation.trigger || c.selector}`, actual: actual.observation?.status || "sin observación dinámica", weight: 0.16 * missing });
     }
   }
-  if (missing > 0) return 0.85;
+  if (missing > 0) return Math.max(0.65, 1 - missing * 0.12);
   return 1;
 }
 
