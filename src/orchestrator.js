@@ -452,7 +452,12 @@ async function runBuildKit(ctx, config) {
       niche: config.niche,
       url: config.url,
       clientBrief: config.clientBrief || evidence.clientBrief || null,
-      legacyBrief: ctx.data.generatePrompt || null
+      legacyBrief: ctx.data.generatePrompt || null,
+      // Extras REA: alimentan verification.json del kit (APIs + GLSL/WASM).
+      verificationExtras: {
+        network: ctx.data.inspection?.network || evidence.inspection?.network || null,
+        wasmModules: ctx.data.inspection?.wasmModules || evidence.inspection?.wasmModules || null
+      }
     });
     log("info", "buildKit", "Kit generado en " + kit.kitPath);
     return { kit: { run: paths.runName, path: kit.kitPath, prompt: kit.prompt } };
@@ -543,6 +548,8 @@ function buildEvidence({ url, niche, inspection, motionAnalysis, conversionPlan,
       motionRecipes: inspection.motionRecipes || [],
       hoverEffects: inspection.hoverEffects || [],
       webgl: inspection.webgl || null,
+      wasmModules: inspection.wasmModules || inspection.webgl?.wasmModules || null,
+      network: inspection.network || null,
       styles: inspection.styles || null,
       sectionStructure: inspection.sectionStructure || null,
       downloadedAssets: inspection.downloadedAssets || null,

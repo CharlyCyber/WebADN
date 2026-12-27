@@ -1,3 +1,5 @@
+import { findGlslInText } from "./wasmInspector.js";
+
 const WEBGL_LIBRARIES = [
   { name: "Three.js", signatures: ["THREE", "three.js", "three.module", "three.min"] },
   { name: "OGL", signatures: ["OGL", "ogl/src"] },
@@ -17,6 +19,16 @@ export async function inspectWebGL(page) {
   const injectionResult = await injectContextTracker(page);
   const libraryDetection = await detectWebGLLibraries(page);
   const shaderDetails = await extractShaders(page);
+  // GLSL que vive en template strings del JS inline (Three.js moderno ya no
+  // usa <script type="x-shader">): se recogen ventanas alrededor de
+  // `void main` y se parsean uniforms aquí, en Node.
+  try {
+    const inlineWindows = await extractInlineGlslWindows(page);
+    for (const shader of inlineWindows) {
+      if (shaderDetails.length >= 8) break;
+      shaderDetails.push(shader);
+    }
+  } catch { /* best-effort: los shaders inline no deben romper la sonda */ }
   const uniformHints = await detectThreeJsUniforms(page);
 
   const canvasCount = injectionResult.canvasCount;
@@ -72,6 +84,40 @@ async function extractShaders(page) {
     }
     return shaders;
   });
+}
+
+async function extractInlineGlslWindows(page) {
+  const windows = await page.evaluate(() => {
+    const out = [];
+    const seen = new Set();
+    for (const s of document.querySelectorAll("script:not([src])")) {
+      const text = s.textContent || "";
+      if (!text || text.length < 40) continue;
+      for (const m of text.matchAll(/\bvoid\s+main\s*\(/g)) {
+        const start = Math.max(0, m.index - 500);
+        const snippet = text.slice(start, m.index + 700);
+        const key = snippet.slice(0, 80);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(snippet);
+        if (out.length >= 6) return out;
+      }
+    }
+    return out;
+  });
+  const shaders = [];
+  for (const w of windows || []) {
+    for (const found of findGlslInText(w, { source: "inline-js", limit: 2 })) {
+      shaders.push({
+        id: null,
+        type: "inline-glsl",
+        length: found.preview.length,
+        uniforms: found.uniforms,
+        preview: found.preview
+      });
+    }
+  }
+  return shaders;
 }
 
 async function detectThreeJsUniforms(page) {
