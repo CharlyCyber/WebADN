@@ -56,20 +56,22 @@ export function loginPage({ error = "" } = {}) {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex" />
-<meta name="theme-color" content="#121212" />
+<meta name="theme-color" content="#16110f" />
 <title>WebADN — acceso</title>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500&display=swap" rel="stylesheet" />
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 20px; background: #0e1116; color: #f4f6f8; font-family: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif; }
-  form { width: min(100%, 380px); display: grid; gap: 16px; padding: 28px 24px; background: #181c23; border: 1px solid rgba(255,255,255,.07); border-radius: 26px; }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 20px; background: radial-gradient(900px 600px at 88% 112%, rgba(255,61,94,.30), transparent 55%), linear-gradient(165deg, #241a16, #100c0a); color: #1b1713; font-family: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif; }
+  form { width: min(100%, 380px); display: grid; gap: 16px; padding: 30px 26px; background: linear-gradient(180deg, #ffffff, #f0ece6); border: 1px solid #e3ddd3; border-radius: 28px; box-shadow: inset 0 1px 0 #fff, 0 3px 0 #c9c2b6, 0 34px 60px -24px rgba(0,0,0,.8); }
   h1 { margin: 0; font-size: 2rem; font-weight: 400; letter-spacing: -0.02em; }
-  p { margin: 0; color: #8a93a2; font-size: 0.9rem; line-height: 1.5; }
-  label { display: grid; gap: 8px; font-size: 0.85rem; color: #8a93a2; }
-  input { min-height: 52px; padding: 0 18px; font-size: 16px; color: #f4f6f8; background: #20252e; border: 1px solid rgba(255,255,255,.07); border-radius: 18px; }
-  input:focus-visible, button:focus-visible { outline: 2px solid #a8f01c; outline-offset: 2px; }
-  button { min-height: 54px; font: 500 1rem inherit; font-family: inherit; color: #10140a; background: #a8f01c; border: 0; border-radius: 999px; cursor: pointer; }
-  .error { color: #ff6b6b; }
+  h1::first-letter { color: #ff3d5e; }
+  p { margin: 0; color: #71685d; font-size: 0.9rem; line-height: 1.5; }
+  label { display: grid; gap: 8px; font-size: 0.85rem; color: #71685d; }
+  input { min-height: 52px; padding: 0 18px; font-size: 16px; color: #1b1713; background: #ffffff; border: 1px solid #ddd6cc; border-radius: 18px; box-shadow: inset 0 2px 5px rgba(27,23,19,.08); }
+  input:focus-visible, button:focus-visible { outline: 2px solid #ff3d5e; outline-offset: 2px; }
+  button { min-height: 54px; font: 500 1rem inherit; font-family: inherit; color: #fff; background: linear-gradient(180deg, #ff7186, #ff3d5e 55%, #e11d48); border: 0; border-radius: 999px; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 4px 0 #9f1239; }
+  button:active { transform: translateY(3px); box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 1px 0 #9f1239; }
+  .error { color: #d92d20; }
 </style>
 </head>
 <body>

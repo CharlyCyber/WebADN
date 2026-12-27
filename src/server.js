@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { buildSecurityHeaders, weakEtag, etagMatches } from "./support/httpHeaders.js";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join, normalize, relative as pathRelative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -86,12 +87,7 @@ function checkRateLimit(ip) {
   entry.count++;
 }
 
-const SECURITY_HEADERS = {
-  "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; connect-src 'self'; font-src 'self' https://fonts.gstatic.com; script-src 'self'",
-  "X-Content-Type-Options": "nosniff",
-  "Referrer-Policy": "no-referrer",
-  ...(ALLOW_EMBED ? {} : { "X-Frame-Options": "DENY" }),
-};
+const SECURITY_HEADERS = buildSecurityHeaders({ allowEmbed: ALLOW_EMBED });
 
 function setSecurityHeaders(response) {
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
@@ -527,9 +523,21 @@ async function serveStatic(request, response) {
   }
 
   try {
+    // ETag + no-cache: el navegador revalida barato (304 sin body) y nunca
+    // sirve un CSS/JS viejo tras un despliegue.
+    const info = await stat(filePath);
+    if (!info.isFile()) throw new Error("not a file");
+    const etag = weakEtag(info);
+    if (etagMatches(request.headers["if-none-match"], etag)) {
+      response.writeHead(304, { ETag: etag, "Cache-Control": "no-cache" });
+      response.end();
+      return;
+    }
     const file = await readFile(filePath);
     response.writeHead(200, {
-      "Content-Type": mimeTypes[extname(filePath)] || "application/octet-stream"
+      "Content-Type": mimeTypes[extname(filePath)] || "application/octet-stream",
+      ETag: etag,
+      "Cache-Control": "no-cache"
     });
     response.end(file);
   } catch {
@@ -564,21 +572,6 @@ function readJsonBody(request) {
 function sendJson(response, statusCode, payload) {
   response.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8" });
   response.end(JSON.stringify(payload));
-}
-
-function trimEvidenceForSSE(evidence) {
-  if (!evidence) return evidence;
-  const trimmed = { ...evidence };
-  if (trimmed.inspection) {
-    trimmed.inspection = { ...trimmed.inspection };
-    delete trimmed.inspection.html;
-    delete trimmed.inspection.sectionStructure;
-    delete trimmed.inspection.scripts;
-    if (trimmed.inspection.styles && Array.isArray(trimmed.inspection.styles.styleRules)) {
-      trimmed.inspection.styles = { ...trimmed.inspection.styles, styleRules: trimmed.inspection.styles.styleRules.slice(0, 100) };
-    }
-  }
-  return trimmed;
 }
 
 async function handleListRuns(request, response) {
@@ -617,7 +610,8 @@ async function handleServeScreenshot(request, response) {
     }
 
     const img = await readFile(safe.filePath);
-    response.writeHead(200, { "Content-Type": "image/png" });
+    // Capturas inmutables por run: caché privada de 1 h (la galería las pide en ráfaga).
+    response.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "private, max-age=3600" });
     response.end(img);
   } catch (error) {
     response.writeHead(404);

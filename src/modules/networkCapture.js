@@ -161,13 +161,12 @@ export function createNetworkRecorder({ maxEntries = 600 } = {}) {
       pending.get(key).push(entry);
     },
     response({ url, status, contentType = "" }) {
-      const queue = pending.get(keyOf(url, "GET")) || pending.get(keyOf(url, "POST"));
-      // Correlación simple: cualquier método pendiente con la misma URL.
+      // Correlación simple: la petición pendiente más antigua con la misma URL.
       let entry = null;
-      for (const [key, q] of pending) {
-        if (key.endsWith(` ${url}`) && q.length) { entry = q.shift(); break; }
+      for (const q of pending.values()) {
+        const idx = q.findIndex((e) => e.url === url);
+        if (idx >= 0) { entry = q[idx]; q.splice(idx, 1); break; }
       }
-      if (!entry) entry = queue?.[0] ? entries.find((e) => e.url === url && e.status === null) : null;
       if (entry) {
         entry.status = status ?? null;
         entry.contentType = contentType || "";
