@@ -1,13 +1,18 @@
-/* WebADN — dashboard. Oscuro, tarjetas redondeadas, acento lima, hoja blanca para listas. */
+/* WebADN — dashboard. Estilo Quantix: panel claro sobre fondo cálido oscuro,
+   acento coral/rojo, tarjetas oscuras y grises, hoja blanca para listas. */
 :root {
-  --bg: #0e1116;
-  --card: #181c23;
-  --card-2: #20252e;
-  --line: rgba(255, 255, 255, 0.07);
-  --text: #f4f6f8;
-  --muted: #8a93a2;
-  --accent: #a8f01c;
-  --accent-ink: #10140a;
+  --bg: #16110f;
+  --card: #181613;
+  --card-2: #24211e;
+  --line: rgba(255, 255, 255, 0.08);
+  --text: #f6f2ed;
+  --muted: #a39b92;
+  --accent: #ff3d5e;
+  --accent-ink: #ffffff;
+  --panel: #ece8e2;
+  --ink: #1b1713;
+  --ink-muted: #71685d;
+  --good: #1faa6b;
   --sheet: #ffffff;
   --sheet-ink: #12151a;
   --sheet-muted: #6b7380;
@@ -385,4 +390,144 @@ h1 { text-shadow: 0 1px 0 #c9ced6, 0 2px 0 #9aa1ac, 0 3px 0 #6f7682, 0 14px 22px
 }
 @media (prefers-reduced-motion: reduce) {
   .card, .stat, .sheet { transform: none; }
+}
+
+/* ============================================================
+   Quantix — panel claro sobre fondo cálido, acento coral.
+   El panel es la "mesa" clara de la referencia: dentro, los
+   textos de nivel página van en tinta oscura; las tarjetas
+   oscuras/grises conservan texto claro.
+   ============================================================ */
+body {
+  background:
+    radial-gradient(980px 620px at 88% 112%, rgba(255, 61, 94, 0.30), transparent 55%),
+    radial-gradient(760px 520px at -12% -12%, rgba(255, 122, 89, 0.16), transparent 60%),
+    linear-gradient(165deg, #241a16 0%, #171210 48%, #100c0a 100%);
+  background-attachment: fixed;
+}
+/* el panel */
+.app {
+  width: min(100% - 28px, 1120px);
+  margin: 24px auto 44px;
+  padding: 24px clamp(14px, 3vw, 32px) calc(30px + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, #f2ede7 0%, var(--panel) 55%, #e6e0d8 100%);
+  color: var(--ink);
+  border-radius: 30px;
+  box-shadow: inset 0 1px 0 #ffffff, 0 44px 90px -32px rgba(0, 0, 0, 0.85), 0 6px 0 rgba(0, 0, 0, 0.35);
+}
+/* barra superior dentro del panel (franja blanca de la referencia) */
+.brand { color: var(--ink); }
+.brand svg { color: var(--accent); }
+.steps {
+  background: linear-gradient(180deg, #ffffff, #f0ece6);
+  box-shadow: inset 0 1px 0 #fff, 0 3px 0 #d8d1c7, 0 14px 26px -14px rgba(27, 23, 19, 0.45);
+}
+.step { color: #45403a; }
+.step.is-active {
+  background: linear-gradient(180deg, #ff7186 0%, var(--accent) 58%, #e11d48 100%);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 3px 0 #9f1239, 0 10px 18px -6px rgba(255, 61, 94, 0.65);
+}
+.icon-btn {
+  background: linear-gradient(180deg, #2b2724, #171412);
+  border-color: #171412; color: #f6f2ed;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 3px 0 #000000, 0 10px 16px -8px rgba(0, 0, 0, 0.6);
+}
+/* titulares y texto de nivel página, sobre el panel claro */
+h1 { color: var(--ink); text-shadow: none; }
+.lead, .empty { color: var(--ink-muted); }
+.link { color: #e11d48; }
+:focus-visible { outline-color: var(--accent); }
+.hero h1 { text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7); }
+/* hélice re-teñida: peldaños coral/tinta y bolas coral/gris */
+.rung b { background: linear-gradient(90deg, rgba(255, 61, 94, 0.95), rgba(27, 23, 19, 0.18) 50%, rgba(255, 122, 89, 0.95)); }
+.rung i {
+  background: radial-gradient(circle at 32% 28%, #ffc2cc, var(--accent) 45%, #9f1239 100%);
+  box-shadow: 0 0 10px rgba(255, 61, 94, 0.5);
+}
+.rung i:last-child {
+  background: radial-gradient(circle at 32% 28%, #ffffff, #d8d2c9 45%, #8a8378 100%);
+  box-shadow: 0 0 8px rgba(27, 23, 19, 0.25);
+}
+/* tarjetas oscuras (formularios, informe, prompt): carbón cálido */
+.card, .detail {
+  background: linear-gradient(160deg, #2b2724 0%, #1a1714 55%, #100e0c 100%);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+.card, .stat, .sheet { --gx: 50%; }
+/* hoja blanca sobre el panel */
+.sheet {
+  background: linear-gradient(170deg, #ffffff 0%, #f6f2ec 100%);
+  border: 1px solid #e3ddd3;
+}
+.sheet .detail { border-color: rgba(255, 255, 255, 0.09); }
+/* KPI grises como las tarjetas "Overview" de la referencia */
+.stat {
+  background: linear-gradient(165deg, #a8a8a8 0%, #8b8b8b 55%, #757575 100%);
+  border-color: transparent; color: #fff;
+}
+.stat span { color: rgba(255, 255, 255, 0.78); }
+.stat em { color: rgba(255, 255, 255, 0.85); }
+.stat strong small { color: rgba(255, 255, 255, 0.7); }
+.stat .swatches i { border-color: rgba(255, 255, 255, 0.45); }
+/* campos dentro de tarjetas oscuras */
+.card input[type="url"], .card input[type="text"], .card textarea, .card select {
+  width: 100%; min-height: 52px; padding: 14px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.10); border-radius: var(--r-md);
+  background: #262320; color: #f6f2ed; font: 400 16px var(--font);
+  box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+.card textarea { resize: vertical; min-height: 96px; }
+.card input::placeholder, .card textarea::placeholder { color: #7d766c; }
+.card .field > span, .card .hint { color: var(--muted); }
+.card .check { color: var(--muted); }
+.check input { accent-color: var(--accent); }
+/* botones: coral extruido como la píldora activa de la referencia */
+.btn-accent {
+  background: linear-gradient(180deg, #ff7186 0%, var(--accent) 55%, #e11d48 100%);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 5px 0 #9f1239, 0 16px 24px -10px rgba(255, 61, 94, 0.55);
+}
+.btn-accent:active { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 0 #9f1239, 0 6px 12px -6px rgba(255, 61, 94, 0.5); }
+.btn-ghost {
+  background: linear-gradient(180deg, #ffffff, #f0ece6); color: var(--ink); border-color: #d9d2c8;
+  box-shadow: inset 0 1px 0 #fff, 0 4px 0 #cfc8bc, 0 12px 18px -10px rgba(27, 23, 19, 0.45);
+}
+.btn-ghost:active { transform: translateY(3px); box-shadow: inset 0 1px 0 #fff, 0 1px 0 #cfc8bc; }
+/* segmentos y chips */
+.seg { background: #2e2a27; }
+.seg button { color: #cfc9c1; }
+.seg button.is-active {
+  background: linear-gradient(180deg, #ff7186, var(--accent) 60%, #e11d48);
+  color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 2px 0 #9f1239;
+}
+.chip input:checked + span {
+  background: linear-gradient(180deg, #ff7186, var(--accent) 60%, #e11d48);
+  border-color: transparent; color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 3px 0 #9f1239;
+}
+.chip span { color: var(--muted); border-color: rgba(255, 255, 255, 0.12); }
+/* progreso y barras */
+.bar { background: #33302c; }
+.bar i { background: linear-gradient(90deg, #ff7a59, var(--accent)); box-shadow: 0 0 12px rgba(255, 61, 94, 0.55); }
+.score.is-good .score-num { color: var(--good); }
+.dim .bar { background: #e7e1d8; }
+.dim .bar i { box-shadow: none; }
+/* el informe vive en tarjeta oscura: su barra de progreso conserva fondo oscuro */
+.card .dim .bar { background: #33302c; }
+.card .dim .bar i { background: linear-gradient(90deg, #ff7a59, var(--accent)); }
+.card .dim.is-good .bar i { background: var(--good); }
+/* la hoja de correcciones es blanca: barras no aplican, puntos de severidad se quedan */
+.issue.sev-high .issue-head b::before { background: #e11d48; }
+/* toast: píldora negra como los botones de la referencia */
+.toast {
+  background: #1b1713; color: #f6f2ed;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45), 0 20px 34px -12px rgba(0, 0, 0, 0.75);
+}
+/* dropzone PDF (dentro de tarjeta oscura) */
+.drop { background: #262320; border-color: rgba(255, 255, 255, 0.16); }
+.drop.is-ready { border-color: var(--accent); }
+.drop.is-error { border-color: var(--bad); }
+@media (max-width: 760px) {
+  .app { width: min(100% - 16px, 1120px); margin-top: 10px; border-radius: 22px; }
 }

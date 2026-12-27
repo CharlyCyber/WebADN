@@ -4,6 +4,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeColor = (c) => (/^#[0-9a-f]{3,8}$/i.test(String(c)) ? c : "transparent");
+const num0 = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const shotUrl = (run, file) => `/api/screenshots?run=${encodeURIComponent(run)}&file=${encodeURIComponent(file)}`;
 const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return String(url || ""); } };
 const vpName = (n) => ({ desktop: "escritorio", mobile: "móvil", "desktop+mobile": "escritorio y móvil" }[n] || String(n || ""));
@@ -277,13 +278,13 @@ function renderKit() {
   const fonts = [...new Set(Object.values(roles).map((r) => r.family).filter(Boolean))];
   const colors = [d.color?.pageBg, ...(d.color?.texts || []).map((c) => c.value), ...(d.color?.accents || []).map((c) => c.value), ...(d.color?.backgrounds || []).map((c) => c.value)];
   const palette = [...new Set(colors.filter(Boolean))].slice(0, 6);
-  const moves = (m.reveals || 0) + (m.scrubs || 0) + (m.pins || 0) + (m.loops || 0);
+  const moves = num0(m.reveals) + num0(m.scrubs) + num0(m.pins) + num0(m.loops);
 
   $("#kitTitle").textContent = hostOf(kit.url);
   $("#kitLead").textContent = `Contenido para ${/documento adjunto/.test(kit.niche || "") ? "el negocio de tu PDF" : `«${kit.niche}»`}; el diseño es el medido en la referencia. Copia el prompt, pégalo en tu IA y, cuando tengas el sitio publicado, mídelo.`;
   $("#kitStats").innerHTML = `
     <div class="stat"><span>Secciones</span><strong>${(d.sections || []).length}</strong><em>${Object.keys(fp.viewports || {}).length === 2 ? "escritorio y móvil" : esc(Object.keys(fp.viewports || {}).join(", "))}</em></div>
-    <div class="stat"><span>Animaciones</span><strong>${moves}</strong><em>${m.reveals || 0} entradas · ${(m.scrubs || 0) + (m.pins || 0)} de scroll · ${m.loops || 0} bucles</em></div>
+    <div class="stat"><span>Animaciones</span><strong>${esc(moves)}</strong><em>${esc(num0(m.reveals))} entradas · ${esc(num0(m.scrubs) + num0(m.pins))} de scroll · ${esc(num0(m.loops))} bucles</em></div>
     <div class="stat"><span>Ritmo</span><strong>${m.revealDuration ? `${Math.round(m.revealDuration)}<small>ms</small>` : "—"}</strong><em>${esc(m.easing || "sin entradas medidas")}</em></div>
     <div class="stat"><span>Paleta y fuentes</span><div class="swatches">${palette.map((c) => `<i style="background:${safeColor(c)}" title="${esc(c)}"></i>`).join("")}</div><em>${esc(fonts.slice(0, 3).join(" · ") || "—")}</em></div>`;
   $("#promptText").textContent = kit.prompt || "";
@@ -301,7 +302,7 @@ function renderSections() {
   list.innerHTML = sections.map((s, i) => `
     <li><button class="row ${i === sectionIndex ? "is-active" : ""}" type="button" data-section="${i}">
       <span><b>#${i + 1} ${esc(s.role || "sección")}</b><small>${esc(s.headings?.[0]?.text || s.desc || "")}</small></span>
-      <span class="tag">${s.hVh ? `${s.hVh}× pantalla` : ""}</span>
+      <span class="tag">${s.hVh ? `${esc(s.hVh)}× pantalla` : ""}</span>
     </button></li>`).join("");
 
   const s = sections[sectionIndex];
@@ -313,8 +314,8 @@ function renderSections() {
     <p>${esc(s.desc || "")}</p>
     ${s.shot ? `<img class="shot" alt="Captura de la sección ${sectionIndex + 1}" src="${shotUrl(kit.run, s.shot)}" />` : ""}
     <div class="facts">
-      <div class="fact"><span>Altura</span><b>${s.hVh ?? "—"}× pantalla</b></div>
-      <div class="fact"><span>Columnas</span><b>${s.cols ?? "—"}</b></div>
+      <div class="fact"><span>Altura</span><b>${esc(s.hVh ?? "—")}× pantalla</b></div>
+      <div class="fact"><span>Columnas</span><b>${esc(s.cols ?? "—")}</b></div>
       <div class="fact"><span>Texto mayor</span><b>${s.maxFont ? `${Math.round(s.maxFont)} px` : "—"}</b></div>
       <div class="fact"><span>Fondo</span><b><i style="background:${safeColor(s.bg)}"></i>${esc(s.bg || "—")}</b></div>
     </div>`;
@@ -350,6 +351,7 @@ $("#copyPrompt").addEventListener("click", async () => {
     "- screenshots/: capturas por sección (escritorio y móvil)",
     "- assets/: imágenes y fuentes descargadas localmente",
     "- fingerprint.json: huella completa para `webadn compare`",
+    "- verification.json: objetivos (≥85/≥70) y checks de aceptación legibles por máquina",
     "Si no tienes estos archivos, trabaja solo con el prompt (tiene los valores resumidos).",
     "",
     "=== PROMPT ===",
@@ -472,20 +474,33 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const fine = matchMedia("(hover: hover) and (pointer: fine)").matches;
   if (fine) {
     let current = null;
-    document.addEventListener("pointermove", (event) => {
-      const el = event.target.closest?.(SELECTOR);
-      if (current && current !== el) { current.style.removeProperty("--rx"); current.style.removeProperty("--ry"); current.classList.remove("is-tilting"); }
-      current = el;
-      if (!el) return;
+    let rafId = 0;
+    let pendingPoint = null;
+    const applyTilt = () => {
+      rafId = 0;
+      if (!pendingPoint || !current) return;
+      const { el, clientX, clientY } = pendingPoint;
+      pendingPoint = null;
       const r = el.getBoundingClientRect();
-      const px = (event.clientX - r.left) / r.width - 0.5;
-      const py = (event.clientY - r.top) / r.height - 0.5;
+      if (!r.width || !r.height) return;
+      const px = (clientX - r.left) / r.width - 0.5;
+      const py = (clientY - r.top) / r.height - 0.5;
       const max = Math.min(7, 2600 / Math.max(r.width, r.height));
       el.classList.add("is-tilting");
       el.style.setProperty("--ry", `${(px * max).toFixed(2)}deg`);
       el.style.setProperty("--rx", `${(-py * max).toFixed(2)}deg`);
       el.style.setProperty("--gx", `${((px + 0.5) * 100).toFixed(1)}%`);
       el.style.setProperty("--gy", `${((py + 0.5) * 100).toFixed(1)}%`);
+    };
+    document.addEventListener("pointermove", (event) => {
+      const el = event.target.closest?.(SELECTOR);
+      if (current && current !== el) { current.style.removeProperty("--rx"); current.style.removeProperty("--ry"); current.classList.remove("is-tilting"); }
+      current = el;
+      if (!el) { pendingPoint = null; return; }
+      // Un solo cálculo por frame en vez de uno por evento (pointermove
+      // puede dispararse mucho más rápido que el refresco de pantalla).
+      pendingPoint = { el, clientX: event.clientX, clientY: event.clientY };
+      if (!rafId) rafId = requestAnimationFrame(applyTilt);
     }, { passive: true });
   } else {
     // táctil: cada tarjeta se inclina según su posición en pantalla al hacer scroll
