@@ -6,6 +6,8 @@ import { analyzeCssFeatures } from "./cssAnalyzer.js";
 import { sampleMotionTimeline } from "./motionSampler.js";
 import { probeHoverInteractions } from "./interactionProbe.js";
 import { inspectWebGL } from "./webglInspector.js";
+import { createNetworkRecorder, summarizeNetworkEntries } from "./networkCapture.js";
+import { collectWasmUrls, inspectWasmUrls, glslShadersFromWasm } from "./wasmInspector.js";
 import { detectWebGLAnimations } from "./webglTimeDetector.js";
 import { handleOverlays } from "./overlayHandler.js";
 import { waitForLoadingOverlays, hideLoadingOverlays } from "./loadingOverlay.js";
@@ -95,6 +97,23 @@ export async function inspectUrl({ url, headless = true, timeoutMs = 30000, pres
     });
 
     const earlyNetworkAssets = [];
+    // Punto REA 2: mapa pasivo de red/APIs de toda la sesión (sin bodies ni
+    // cabeceras; ver networkCapture.js). Se engancha antes de navegar.
+    const networkRecorder = createNetworkRecorder();
+    page.on("request", (req) => {
+      try {
+        networkRecorder.request({ url: req.url(), method: req.method(), resourceType: req.resourceType() });
+      } catch { /* el grabador nunca debe romper la extracción */ }
+    });
+    page.on("response", (res) => {
+      try {
+        networkRecorder.response({
+          url: res.url(),
+          status: res.status(),
+          contentType: (res.headers() || {})["content-type"] || ""
+        });
+      } catch { /* idem */ }
+    });
     await page.addInitScript({ content: INTRO_INIT_SCRIPT });
 
     page.on("response", async (response) => {
@@ -353,6 +372,26 @@ onProgress?.({ step: "css-features", message: "Analizando features CSS..." });
       const webglTimeInfo = await detectWebGLAnimations(page, preset);
       result.webgl.animations = webglTimeInfo;
 
+      // Punto REA 1: inspeccionar los .wasm que la página cargó de verdad
+      // (imports/exports + GLSL/uniforms recuperados de sus strings).
+      // Omitido en preset fast y con WEBADN_NO_WASM_INSPECT=1 (acotado en
+      // nº/tamaño/tiempo dentro de wasmInspector; best-effort).
+      result.wasmModules = [];
+      result.webgl.wasmModules = [];
+      if (preset !== "fast" && process.env.WEBADN_NO_WASM_INSPECT !== "1") {
+        try {
+          const wasmModules = await inspectWasmUrls(collectWasmUrls(result.assets), { onProgress });
+          result.wasmModules = wasmModules;
+          result.webgl.wasmModules = wasmModules;
+          const recoveredShaders = glslShadersFromWasm(wasmModules);
+          if (recoveredShaders.length) {
+            result.webgl.shaderDetails = [...(result.webgl.shaderDetails || []), ...recoveredShaders].slice(0, 8);
+          }
+        } catch (err) {
+          log("warn", "wasmInspector", "Inspección WASM falló; se continúa sin ella", { error: err.message });
+        }
+      }
+
       onProgress?.({ step: "structure", message: "Extrayendo estructura de secciones..." });
       const sectionStructure = await extractSectionStructure(page, sections);
       result.sectionStructure = sectionStructure;
@@ -452,6 +491,9 @@ if (typeof onProgress === 'function') {
         result.downloadedAssets = { error: err.message, files: [] };
       }
     }
+
+    // Cierre del mapa de red con todo lo observado en la sesión.
+    result.network = networkRecorder.finalize(url);
 
     return result;
   } finally {
@@ -599,6 +641,10 @@ webgl: {
       ]
     }
   ];
+
+  result.wasmModules = [];
+  if (result.webgl) result.webgl.wasmModules = [];
+  result.network = summarizeNetworkEntries([], url);
 
   return result;
 }

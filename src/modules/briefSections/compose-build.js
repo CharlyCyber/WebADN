@@ -439,6 +439,60 @@ Edit the [____] fields below with your copy for "${niche}". All styling, classes
   return parts.join("");
 }
 
+// Puntos REA 1+2 en el brief: GLSL/WASM recuperado y mapa de APIs observadas.
+// Devuelve "" si no hay evidencia, para no añadir ruido a sitios sin WebGL/red.
+function composeWasmAndNetwork(inspection) {
+  const parts = [];
+  const wasmModules = inspection.wasmModules || inspection.webgl?.wasmModules || null;
+  const validWasm = (wasmModules || []).filter((m) => m.valid);
+  const glslShaders = [
+    ...((inspection.webgl?.shaderDetails || []).filter((s) => s.type === "wasm-glsl" || s.type === "inline-glsl")),
+    ...(validWasm.flatMap((m) => (m.glslShaders || []).map((s) => ({ type: "wasm-glsl", uniforms: s.uniforms, preview: s.preview }))))
+  ];
+  const seenShader = new Set();
+  const uniqueShaders = glslShaders.filter((s) => {
+    const key = (s.preview || "").slice(0, 80);
+    if (!key || seenShader.has(key)) return false;
+    seenShader.add(key);
+    return true;
+  });
+
+  if (validWasm.length || uniqueShaders.length) {
+    parts.push(`# 9b. WebGL/WASM deep evidence\n`);
+    if (validWasm.length) {
+      parts.push(`- **WASM modules inspected:** ${validWasm.length} (${validWasm.map((m) => `${m.url || "wasm"}: ${m.functionCount ?? "?"} functions, ${m.exportCount ?? m.exports?.length ?? 0} exports`).join(" · ")})\n`);
+      const fnNames = [...new Set(validWasm.flatMap((m) => m.functionNames || []))];
+      if (fnNames.length) parts.push(`- **Named functions (name section):** ${fnNames.slice(0, 12).join(", ")}\n`);
+    }
+    if (uniqueShaders.length) {
+      const uniforms = [...new Set(uniqueShaders.flatMap((s) => (s.uniforms || []).map((u) => u.name)))];
+      parts.push(`- **Recovered GLSL shaders:** ${uniqueShaders.length}${uniforms.length ? ` — uniforms: ${uniforms.slice(0, 12).join(", ")}` : ""}\n`);
+      for (const s of uniqueShaders.slice(0, 2)) {
+        if (s.preview) parts.push(`- GLSL (${s.type}): \`${String(s.preview).slice(0, 220)}\`\n`);
+      }
+      parts.push(`- Recreate the same effect/uniforms from this evidence; do not copy proprietary shader code verbatim into the build.\n`);
+    }
+  }
+
+  const network = inspection.network;
+  if (network && (network.totalRequests > 0)) {
+    const apiEndpoints = network.apiEndpoints || [];
+    parts.push(`# 9c. Network / API map (observed live)\n`);
+    parts.push(`- **Requests observed:** ${network.totalRequests}${network.truncated ? " (truncated)" : ""} across ${(network.origins || []).length} origin(s)${network.dataOrigins?.length ? `; data origins: ${network.dataOrigins.join(", ")}` : ""}\n`);
+    if (apiEndpoints.length) {
+      parts.push(`- **API-like endpoints:**\n`);
+      for (const e of apiEndpoints.slice(0, 12)) {
+        parts.push(`  - \`${e.method} ${e.endpoint}\` ×${e.count}${e.queryParams?.length ? ` (params: ${e.queryParams.join(", ")})` : ""}\n`);
+      }
+      parts.push(`- Wire the build's content to equivalent data (own CMS/API/fixtures with the same shape); do not call the reference's production APIs from the build.\n`);
+    } else {
+      parts.push(`- No API-like endpoints detected; content appears static/SSR for the observed session.\n`);
+    }
+  }
+
+  return parts.join("");
+}
+
 export {
   composeCssArchitecture,
   composeComponentArchitecture,
@@ -446,6 +500,7 @@ export {
   composeAssetRequirements,
   composeResponsiveRules,
   composeCroAdaptation,
+  composeWasmAndNetwork,
   prioritizeChildren,
   recommendStack
 };

@@ -2,12 +2,14 @@
 //   PROMPT.md         → encargo autocontenido (se puede pegar tal cual en un chat)
 //   spec.json         → medidas exactas, legibles por máquina (fuente de verdad)
 //   fingerprint.json  → huella completa para `webadn compare`
+//   verification.json → entorno de verificación (objetivos/checks legibles por máquina)
 //   screenshots/      → capturas por sección (escritorio y móvil)
 //   extras/brief.md   → brief largo heredado (CSS, keyframes, assets)
 
 import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createZip } from "../support/zip.js";
+import { buildVerificationEnv, verificationEnvLines } from "./verificationEnv.js";
 
 export const KIT_DIR = "kit";
 export const REF_SHOT_PREFIX = "ref-";
@@ -193,14 +195,17 @@ function clientBriefBlock(brief) {
   return L.filter((x) => x !== null).join("\n");
 }
 
-export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, hasLocalAssets = false }) {
+export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, hasLocalAssets = false, verificationEnv = null }) {
+  // Entorno de verificación (punto REA 3): objetivos y checks legibles por
+  // máquina. Si no se pasa preconstruido, se deriva de la huella.
+  const verification = verificationEnv || buildVerificationEnv({ fingerprint, url, niche });
   const d = fingerprint.viewports.desktop || Object.values(fingerprint.viewports)[0];
   const m = fingerprint.viewports.mobile || null;
   const libs = Object.entries(d.libs || {}).filter(([, v]) => v).map(([k]) => k);
   const stack = [];
   if (libs.includes("gsap") || d.motion?.scrubs?.length || d.motion?.pins?.length) stack.push("GSAP + ScrollTrigger para scrub, pins y timelines");
   if (d.effects?.smoothScroll) stack.push("Lenis para el scroll suavizado (la referencia lo usa)");
-  if (libs.includes("three")) stack.push("Three.js / WebGL para los canvas 3D (recrea la intención visual; el shader exacto no es extraíble)");
+  if (libs.includes("three")) stack.push("Three.js / WebGL para los canvas 3D (recrea la intención visual; si `verification.json`/`spec.json` traen GLSL recuperado de WASM, úsalo como referencia de uniforms/efecto)");
   else if (d.effects?.canvas) stack.push("Canvas HTML5 2D (o WebGL ligero) para el lienzo interactivo detectado");
   if (!stack.length) stack.push("CSS + IntersectionObserver bastan: la referencia no usa librerías de animación");
   const colors = d.color || {};
@@ -210,8 +215,8 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, 
   L.push("Eres un desarrollador front-end sénior especializado en sitios de nivel Awwwards. Vas a construir un sitio NUEVO para el nicho indicado que reproduzca el sistema visual y de movimiento de la referencia: mismas proporciones, ritmo, tipografía, color, animaciones, scroll y hovers. Todos los valores de este documento fueron MEDIDOS en un navegador real; no los sustituyas por valores «parecidos».", "");
   L.push("## Reglas", "");
   L.push(hasLocalAssets
-    ? "1. **Fuente de verdad:** `spec.json` (medidas exactas), `screenshots/` (una captura por sección, escritorio y móvil) y `assets/` (fuentes/recursos descargados localmente como referencia técnica). Este documento es su resumen legible; si no tienes acceso a los archivos, trabaja solo con él."
-    : "1. **Fuente de verdad:** `spec.json` (medidas exactas) y `screenshots/` (una captura por sección, escritorio y móvil). Este documento es su resumen legible; si no tienes acceso a los archivos, trabaja solo con él.");
+    ? "1. **Fuente de verdad:** `spec.json` (medidas exactas), `verification.json` (objetivos y checks de aceptación), `screenshots/` (una captura por sección, escritorio y móvil) y `assets/` (fuentes/recursos descargados localmente como referencia técnica). Este documento es su resumen legible; si no tienes acceso a los archivos, trabaja solo con él."
+    : "1. **Fuente de verdad:** `spec.json` (medidas exactas), `verification.json` (objetivos y checks de aceptación) y `screenshots/` (una captura por sección, escritorio y móvil). Este documento es su resumen legible; si no tienes acceso a los archivos, trabaja solo con él.");
   L.push("2. **Qué se conserva (intocable):** estructura y orden de secciones, alturas, el plano de cada sección (posición y tamaño de cada elemento), escala tipográfica, paleta, radios, efectos, cada animación (propiedades, duración, retardo, easing), comportamiento de scroll (pins, parallax, horizontal) y hovers.");
   L.push("   **El nicho no cambia el diseño.** No adaptes colores, tipografías, formas, espaciados ni animaciones al sector, a la marca del cliente ni a lo que «pegaría» con el negocio: es el contenido el que se adapta al diseño medido, nunca al revés. Ante la duda entre el nicho y una medida, gana la medida.");
   L.push(`3. **Qué se sustituye:** todo el texto, imágenes, logos y nombres. Escribe contenido original para «${niche}» que ocupe aproximadamente el mismo espacio (mismo número de líneas en titulares, misma cantidad de tarjetas/elementos). No copies copy ni assets de la referencia.`);
@@ -224,6 +229,7 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, 
   L.push("## Verificación (obligatoria)", "");
   L.push("El resultado se mide con la misma sonda que midió la referencia: publica el sitio y pega su URL en la pestaña «Medir» del panel de WebADN (o, con terminal, ejecuta el comando):", "", "```bash", "webadn compare --ref ./fingerprint.json --build http://localhost:5173", "```", "");
   L.push("Devuelve una puntuación 0-100 por dimensión y la lista de diferencias ordenada por impacto. **Objetivo: ≥ 85.** Corrige de arriba abajo, vuelve a medir y repite hasta alcanzarlo. Si trabajas en un chat sin terminal, entrega el código y pide al usuario que pegue el informe.", "");
+  L.push(...verificationEnvLines(verification));
   const brief = clientBriefBlock(clientBrief);
   if (brief) L.push(brief);
   L.push("## Stack", "", ...stack.map((s) => `- ${s}`), `- Librerías detectadas en la referencia: ${libs.join(", ") || "ninguna conocida"}`, "");
@@ -339,7 +345,7 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, 
   return L.join("\n") + "\n";
 }
 
-export async function writeKit({ runPath, fingerprint, niche, url, clientBrief = null, legacyBrief = null }) {
+export async function writeKit({ runPath, fingerprint, niche, url, clientBrief = null, legacyBrief = null, verificationExtras = null }) {
   const kitPath = join(runPath, KIT_DIR);
   await mkdir(kitPath, { recursive: true });
   // Comprobar primero si hay assets descargados para que la Regla 1 sea fiel.
@@ -357,12 +363,22 @@ export async function writeKit({ runPath, fingerprint, niche, url, clientBrief =
       } catch { /* sin esa subcarpeta */ }
     }
   } catch { /* sin assets descargados */ }
-  const prompt = composeKitPrompt({ fingerprint, niche, url, clientBrief, hasLocalAssets });
+  const verificationEnv = buildVerificationEnv({
+    fingerprint,
+    url,
+    niche,
+    network: verificationExtras?.network || fingerprint.network || null,
+    wasmModules: verificationExtras?.wasmModules || fingerprint.wasmModules || null
+  });
+  const prompt = composeKitPrompt({ fingerprint, niche, url, clientBrief, hasLocalAssets, verificationEnv });
   const spec = toSpec(fingerprint, { niche, generator: "WebADN" });
+  // Los extras REA (red/WASM) viajan en verification.json, no en spec.json:
+  // spec.json sigue siendo solo la huella medida por la sonda de compare.
   await Promise.all([
     writeFile(join(kitPath, "PROMPT.md"), prompt),
     writeFile(join(kitPath, "spec.json"), JSON.stringify(spec, null, 1)),
     writeFile(join(kitPath, "fingerprint.json"), JSON.stringify(fingerprint)),
+    writeFile(join(kitPath, "verification.json"), JSON.stringify(verificationEnv, null, 1)),
     legacyBrief ? mkdir(join(kitPath, "extras"), { recursive: true }).then(() => writeFile(join(kitPath, "extras", "brief.md"), legacyBrief)) : null,
   ]);
   // El kit es autocontenido: copia las capturas de referencia junto al prompt.
@@ -374,7 +390,7 @@ export async function writeKit({ runPath, fingerprint, niche, url, clientBrief =
       await Promise.all(shots.map((f) => copyFile(join(src, f), join(kitPath, "screenshots", f))));
     }
   } catch { /* sin capturas */ }
-  return { kitPath, prompt, promptPath: join(kitPath, "PROMPT.md") };
+  return { kitPath, prompt, promptPath: join(kitPath, "PROMPT.md"), verificationEnv, verificationPath: join(kitPath, "verification.json") };
 }
 
 /** Genera el .zip del kit al vuelo (incluye las capturas de referencia del run). */
@@ -382,7 +398,7 @@ export async function zipKit(runPath) {
   const kitPath = join(runPath, KIT_DIR);
   const files = [];
   const add = async (rel, abs) => { try { files.push({ name: `webadn-kit/${rel}`, data: await readFile(abs) }); } catch { /* opcional */ } };
-  for (const f of ["PROMPT.md", "spec.json", "fingerprint.json"]) await add(f, join(kitPath, f));
+  for (const f of ["PROMPT.md", "spec.json", "fingerprint.json", "verification.json"]) await add(f, join(kitPath, f));
   await add("extras/brief.md", join(kitPath, "extras", "brief.md"));
   let shots = [];
   let shotsDir = join(kitPath, "screenshots");

@@ -3,7 +3,7 @@ import { classifyDesignLanguage } from "./localVisionHeuristics.js";
 import { getConfidencePrefix, composeClientBrief, composeExecutiveDiagnosis, composeIntroTimeline, composeDnaSummary, composeVisualGroundTruth } from "./briefSections/compose-diagnosis.js";
 import { buildReferenceProfile, composeFidelityTarget, composeDesignTokens } from "./briefSections/compose-tokens.js";
 import { composeMotionTimeline, composeInteractionRecipes } from "./briefSections/compose-motion.js";
-import { composeCssArchitecture, composeComponentArchitecture, composeSectionBuildSpec, composeAssetRequirements, composeResponsiveRules, composeCroAdaptation } from "./briefSections/compose-build.js";
+import { composeCssArchitecture, composeComponentArchitecture, composeSectionBuildSpec, composeAssetRequirements, composeResponsiveRules, composeCroAdaptation, composeWasmAndNetwork } from "./briefSections/compose-build.js";
 import { composePerformanceBudget, composeAccessibilityConstraints, composeAcceptanceCriteria } from "./briefSections/compose-quality.js";
 import { composeFinalAgentPrompt } from "./briefSections/compose-prompt.js";
 
@@ -112,6 +112,14 @@ function trimEvidence(evidence, level = "standard") {
       risks: (originalInsp.risks || []).slice(0, limits.MAX_RISKS),
       cssFeatures: originalInsp.cssFeatures,
       webgl: originalInsp.webgl,
+      wasmModules: originalInsp.wasmModules || originalInsp.webgl?.wasmModules || null,
+      network: originalInsp.network ? {
+        totalRequests: originalInsp.network.totalRequests || 0,
+        truncated: Boolean(originalInsp.network.truncated),
+        origins: (originalInsp.network.origins || []).slice(0, 15),
+        dataOrigins: originalInsp.network.dataOrigins || [],
+        apiEndpoints: (originalInsp.network.apiEndpoints || []).slice(0, limits.MAX_SCRIPTS)
+      } : null,
       sectionStructure: (originalInsp.sectionStructure || []).slice(0, limits.MAX_SECTION_STRUCTURE).map(sect => ({
         index: sect.index,
         tag: sect.tag,
@@ -204,6 +212,7 @@ export async function composeMegaBrief(evidence, fidelityLevel = "standard") {
     () => composeMotionTimeline(inspection, motionPrefix),
     () => composeInteractionRecipes(inspection, motionPrefix),
     () => composeAssetRequirements(inspection, visualPrefix),
+    () => composeWasmAndNetwork(inspection),
     () => composeResponsiveRules(inspection, visualRhythm),
     () => composeCroAdaptation(conversionPlan, inspection, niche, fidelityLevel),
     () => composePerformanceBudget(conversionPlan, inspection),
