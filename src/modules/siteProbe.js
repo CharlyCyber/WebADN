@@ -194,7 +194,7 @@ async function probeViewport(browser, url, name, opts) {
         };
         const timer = setInterval(() => {
           const now = performance.now() - t0;
-          if (now > 25000) { clearInterval(timer); return; }
+          if (now > 15000) { clearInterval(timer); return; }
           if (!document.body) return;
           const W = window.innerWidth || 1, H = window.innerHeight || 1;
           const found = [];
@@ -202,7 +202,7 @@ async function probeViewport(browser, url, name, opts) {
           const els = document.body.querySelectorAll("*");
           let checked = 0;
           for (const el of els) {
-            if (++checked > 6000 || found.length >= 3) break;
+            if (++checked > 2500 || found.length >= 3) break;
             if (foundEls.some((p) => p !== el && p.contains(el))) continue; // quedarse con el overlay exterior
             let cs;
             try { cs = getComputedStyle(el); } catch { continue; }
@@ -212,7 +212,7 @@ async function probeViewport(browser, url, name, opts) {
             if (r.width < W * 0.6 || r.height < H * 0.45) continue;
             const coverage = Math.round((r.width * r.height) / (W * H) * 100) / 100;
             if (coverage < 0.3) continue;
-            const text = (el.innerText || "").replace(/\s+/g, " ").trim().slice(0, 160);
+            const text = (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 160);
             let progress = null;
             const pm = /(\d{1,3})\s*%/.exec(text);
             if (pm) progress = Number(pm[1]);
@@ -242,8 +242,10 @@ async function probeViewport(browser, url, name, opts) {
             session.samples.push({ t: Math.round(now), candidates: found });
           } else if (session.samples.length) {
             if (++misses >= 4) { session.endedAt = Math.round(now); clearInterval(timer); }
+          } else if (now > 2500 && document.readyState === "complete") {
+            clearInterval(timer); // la página cargó sin loader: nada más que muestrear
           }
-        }, 120);
+        }, 200);
       });
     }
     // Recorder WebGL: engancha shaderSource/linkProgram para capturar el
@@ -518,14 +520,14 @@ async function probeViewport(browser, url, name, opts) {
           await page.waitForTimeout(400);
           await mkdir(opts.shotsDir, { recursive: true });
           let prevGrid = null;
-          for (let i = 0; i < 5; i++) {
+          for (let i = 0; i < 3; i++) {
             const file = `${opts.prefix || ""}${name}-canvas-${i + 1}.png`;
             const buf = await page.screenshot({ path: join(opts.shotsDir, file), timeout: 15000, animations: "allow" });
             const grid = await imageGrid(buf).catch(() => null);
             const sim = prevGrid && grid ? gridSim(grid, prevGrid) : null;
-            canvasFrames.push({ file, atMs: i * 800, diffFromPrev: sim === null ? null : Math.round(sim * 100) / 100 });
+            canvasFrames.push({ file, atMs: i * 900, diffFromPrev: sim === null ? null : Math.round(sim * 100) / 100 });
             prevGrid = grid;
-            if (i < 4) await page.waitForTimeout(800);
+            if (i < 2) await page.waitForTimeout(900);
           }
         }
       } catch { /* best-effort */ }
