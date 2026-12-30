@@ -571,6 +571,29 @@ function checkInteractionContract(R, B, issues, vp) {
 }
 
 // ---------- API ----------
+/**
+ * Compara las pantallas de carga medidas (loadingScreens). Sin datos en la
+ * referencia → null (no penaliza huellas antiguas). Devuelve el factor a
+ * aplicar a la dimensión motion (1 = sin castigo).
+ */
+function compareLoadingScreens(R, B, issues, vp) {
+  const rs = R.loadingScreens || [];
+  if (!rs.length) return null;
+  const bs = B.loadingScreens || [];
+  const r0 = rs[0];
+  if (!bs.length) {
+    issues.push({ severity: "high", dimension: "motion", viewport: vp, section: null, title: "falta la pantalla de carga", expected: `pantalla de carga «${r0.desc}» visible ~${r0.durationMs}ms${r0.text ? ` con texto “${r0.text}”` : ""}`, actual: "sin pantalla de carga", weight: 0.07 });
+    return 0.55;
+  }
+  const rd = r0.durationMs || 0, bd = bs[0].durationMs || 0;
+  if (rd > 300 && bd > 0) {
+    const ratio = Math.min(rd, bd) / Math.max(rd, bd);
+    if (ratio < 0.55) issues.push({ severity: "medium", dimension: "motion", viewport: vp, section: null, title: "duración de la pantalla de carga distinta", expected: `~${rd}ms visible`, actual: `~${bd}ms visible`, weight: 0.05 * (1 - ratio) });
+    return ratio < 0.55 ? Math.max(0.6, ratio) : 1;
+  }
+  return 1;
+}
+
 function compareViewport(R, B, vp, ignore, noiseFloor = null) {
   const issues = [];
   const pairs = alignSections(R.sections, B.sections);
@@ -600,6 +623,12 @@ function compareViewport(R, B, vp, ignore, noiseFloor = null) {
   const interactionPenalty = checkInteractionContract(R, B, issues, vp);
   if (interactionPenalty < 1 && dims.interaction !== null) {
     dims.interaction = dims.interaction * interactionPenalty;
+  }
+  // Pantalla de carga/intro: si la referencia la tuvo, el build debe tenerla
+  // con una duración visible parecida (factor multiplicativo sobre motion).
+  const loaderFactor = compareLoadingScreens(R, B, issues, vp);
+  if (loaderFactor !== null && loaderFactor < 1 && dims.motion !== null) {
+    dims.motion = dims.motion * loaderFactor;
   }
   for (const d of ignore) dims[d] = null;
   const score = wavg(DIMENSIONS.map((d) => [dims[d], WEIGHTS[d]])) ?? 0;
