@@ -594,6 +594,22 @@ function compareLoadingScreens(R, B, issues, vp) {
   return 1;
 }
 
+/**
+ * Shaders WebGL capturados: si la referencia compiló GLSL propio y el build
+ * no muestra ninguno, su material/escena no viene de los mismos shaders.
+ * Sin datos en la referencia → null (retrocompatible).
+ */
+function compareGlCapture(R, B, issues, vp) {
+  const rs = R.glCapture?.shaders || [];
+  if (!rs.length) return null;
+  const bs = B.glCapture?.shaders || [];
+  if (!bs.length) {
+    issues.push({ severity: "medium", dimension: "effects", viewport: vp, section: null, title: "sin shaders WebGL capturados", expected: `${rs.length} fuente(s) GLSL única(s) (${R.glCapture.programCount} programa(s) compilados)`, actual: "ningún shader WebGL detectado", weight: 0.05 });
+    return 0.7;
+  }
+  return 1;
+}
+
 function compareViewport(R, B, vp, ignore, noiseFloor = null) {
   const issues = [];
   const pairs = alignSections(R.sections, B.sections);
@@ -629,6 +645,10 @@ function compareViewport(R, B, vp, ignore, noiseFloor = null) {
   const loaderFactor = compareLoadingScreens(R, B, issues, vp);
   if (loaderFactor !== null && loaderFactor < 1 && dims.motion !== null) {
     dims.motion = dims.motion * loaderFactor;
+  }
+  const glFactor = compareGlCapture(R, B, issues, vp);
+  if (glFactor !== null && glFactor < 1 && dims.effects !== null) {
+    dims.effects = dims.effects * glFactor;
   }
   for (const d of ignore) dims[d] = null;
   const score = wavg(DIMENSIONS.map((d) => [dims[d], WEIGHTS[d]])) ?? 0;
