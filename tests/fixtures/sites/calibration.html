@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Calibración WebADN</title>
+<style>
+  * { margin: 0; box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #1a1a1a; }
+  #loader {
+    position: fixed; inset: 0; z-index: 99; background: #16110f; color: #ffffff;
+    display: flex; align-items: center; justify-content: center; font-size: 20px;
+  }
+  section.hero {
+    height: 600px; background: #16110f; color: #f5efe6;
+    display: flex; align-items: center; padding: 0 64px;
+  }
+  h1 { font-size: 48px; font-weight: 700; line-height: 1.1; }
+  section.content { height: 500px; background: #f5efe6; padding: 64px; }
+  h2 { font-size: 32px; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px; }
+  .faq button { font-size: 16px; padding: 12px 16px; cursor: pointer; }
+  .faq .panel { display: none; padding: 12px 16px; }
+  .faq.open .panel { display: block; }
+</style>
+</head>
+<body>
+<div id="loader">Cargando 0%</div>
+
+<section class="hero">
+  <h1>Titular de calibración</h1>
+</section>
+
+<section class="content">
+  <h2>Contenido de calibración</h2>
+  <div class="grid">
+    <p>Columna uno con texto suficiente para ser detectada como contenido real en la medición de secciones, tipografía y color de la página de calibración del extractor.</p>
+    <p>Columna dos con otro párrafo de texto para que el plano de la sección detecte dos columnas diferenciadas en esta zona de la página medida.</p>
+  </div>
+  <div class="faq" id="faq">
+    <button aria-expanded="false">Pregunta frecuente de calibración</button>
+    <div class="panel"><p>Respuesta visible al expandir el acordeón de calibración.</p></div>
+  </div>
+</section>
+
+<script>
+  // Loader visible ~700ms: 4 ticks de 175ms hasta «Cargando 100%».
+  let p = 0;
+  const loader = document.getElementById('loader');
+  const tick = setInterval(() => {
+    p = Math.min(100, p + 25);
+    loader.textContent = 'Cargando ' + p + '%';
+    if (p >= 100) { clearInterval(tick); loader.style.display = 'none'; }
+  }, 175);
+
+  const faq = document.getElementById('faq');
+  faq.querySelector('button').addEventListener('click', () => {
+    const open = faq.classList.toggle('open');
+    faq.querySelector('button').setAttribute('aria-expanded', String(open));
+  });
+</script>
+</body>
+</html>

@@ -463,7 +463,7 @@ async function probeViewport(browser, url, name, opts) {
 
     const fixedElements = await page.evaluate(() => window.__WADN.fixedElements()).catch(() => []);
     // Contrato de interacciones (menú, accordeon, tabs, carrusel, modal, formularios).
-    const interactionContract = await probeInteractionContract(page).catch(() => ({ components: [], summary: { total: 0, byType: {} } }));
+    const interactionContract = await probeInteractionContract(page, { shotsDir: opts.shotsDir, shotPrefix: opts.prefix || "", viewportName: name }).catch(() => ({ components: [], summary: { total: 0, byType: {} } }));
 
     // Red + WASM de esta misma pasada (solo viewport primario).
     let network = null;
