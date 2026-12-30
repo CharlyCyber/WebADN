@@ -14,6 +14,8 @@ import { inspectWasmUrls, glslShadersFromWasm } from "./wasmInspector.js";
 import { summarizeRepeatability } from "./noiseFloor.js";
 import { extractBreakpointWidths, planBreakpointViewports, parseBreakpointViewportName, breakpointViewportName } from "./breakpoints.js";
 import { summarizeLoadingScreens } from "./loadingScreens.js";
+import { summarizeGlCapture } from "./glCapture.js";
+import { gridSim } from "./fingerprintCompare.js";
 
 export const FINGERPRINT_VERSION = 5;
 
@@ -244,6 +246,68 @@ async function probeViewport(browser, url, name, opts) {
         }, 120);
       });
     }
+    // Recorder WebGL: engancha shaderSource/linkProgram para capturar el
+    // GLSL real que la página compila (Three.js lo genera desde JS; sin
+    // este hook los materiales de una escena 3D no dejan rastro medible).
+    if (collectLoader) {
+      await page.addInitScript(() => {
+        const store = { contexts: [], programs: [], shadersByObj: new Map(), renderer: null };
+        window.__WADN_GL = store;
+        const wrapProto = (proto) => {
+          if (!proto) return;
+          const origCreateShader = proto.createShader;
+          proto.createShader = function (type) {
+            const sh = origCreateShader.call(this, type);
+            try {
+              const kind = type === this.VERTEX_SHADER ? "vertex" : type === this.FRAGMENT_SHADER ? "fragment" : String(type);
+              store.shadersByObj.set(sh, { type: kind, source: "" });
+            } catch {}
+            return sh;
+          };
+          const origShaderSource = proto.shaderSource;
+          proto.shaderSource = function (shader, source) {
+            try { const e = store.shadersByObj.get(shader); if (e) e.source = String(source); } catch {}
+            return origShaderSource.call(this, shader, source);
+          };
+          const origLink = proto.linkProgram;
+          proto.linkProgram = function (program) {
+            const r = origLink.call(this, program);
+            try {
+              if (store.programs.length < 400) {
+                const attached = this.getAttachedShaders ? this.getAttachedShaders(program) : [];
+                const shaders = attached
+                  .map((s) => store.shadersByObj.get(s))
+                  .filter(Boolean)
+                  .map((e) => ({ type: e.type, source: e.source }));
+                if (shaders.length) store.programs.push({ shaders });
+              }
+            } catch {}
+            return r;
+          };
+        };
+        try { wrapProto(window.WebGLRenderingContext?.prototype); } catch {}
+        try { wrapProto(window.WebGL2RenderingContext?.prototype); } catch {}
+        try {
+          const origGetContext = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+            const ctx = origGetContext.call(this, type, attrs);
+            try {
+              if (ctx && /webgl/i.test(String(type))) {
+                const entry = { type: String(type), width: this.width, height: this.height, renderer: null, extensions: [] };
+                try {
+                  const dbg = ctx.getExtension("WEBGL_debug_renderer_info");
+                  if (dbg) entry.renderer = ctx.getParameter(dbg.UNMASKED_RENDERER_WEBGL);
+                } catch {}
+                try { entry.extensions = (ctx.getSupportedExtensions ? ctx.getSupportedExtensions() : []).slice(0, 60); } catch {}
+                store.contexts.push(entry);
+                if (!store.renderer && entry.renderer) store.renderer = entry.renderer;
+              }
+            } catch {}
+            return ctx;
+          };
+        } catch {}
+      });
+    }
     await page.addInitScript(probeLib);
     await page.addInitScript((ms) => {
       const go = () => window.__WADN && window.__WADN.startIntro(ms);
@@ -425,6 +489,48 @@ async function probeViewport(browser, url, name, opts) {
       } catch { /* best-effort */ }
     }
 
+    // WebGL: GLSL compilado por la página + secuencia temporal de frames
+    // del canvas (el agente ve cómo se mueve la escena, no solo una foto).
+    let glCapture = null;
+    let canvasFrames = [];
+    if (collectLoader) {
+      try {
+        const glRaw = await page.evaluate(() => {
+          const g = window.__WADN_GL;
+          if (!g) return null;
+          return {
+            renderer: g.renderer,
+            contexts: g.contexts,
+            programs: g.programs.map((p) => ({ shaders: p.shaders.map((s) => ({ type: s.type, source: s.source })) }))
+          };
+        });
+        glCapture = summarizeGlCapture(glRaw);
+      } catch { /* best-effort */ }
+      try {
+        const canvasInfo = await page.evaluate(() => {
+          const c = document.querySelector("canvas");
+          if (!c) return null;
+          const r = c.getBoundingClientRect();
+          return { w: Math.round(r.width), h: Math.round(r.height), vw: window.innerWidth, vh: window.innerHeight };
+        }).catch(() => null);
+        if (canvasInfo && canvasInfo.w >= canvasInfo.vw * 0.5 && canvasInfo.h >= canvasInfo.vh * 0.4 && opts.shotsDir) {
+          await page.evaluate(() => window.__WADN.scrollTo(0)).catch(() => {});
+          await page.waitForTimeout(400);
+          await mkdir(opts.shotsDir, { recursive: true });
+          let prevGrid = null;
+          for (let i = 0; i < 5; i++) {
+            const file = `${opts.prefix || ""}${name}-canvas-${i + 1}.png`;
+            const buf = await page.screenshot({ path: join(opts.shotsDir, file), timeout: 15000, animations: "allow" });
+            const grid = await imageGrid(buf).catch(() => null);
+            const sim = prevGrid && grid ? gridSim(grid, prevGrid) : null;
+            canvasFrames.push({ file, atMs: i * 800, diffFromPrev: sim === null ? null : Math.round(sim * 100) / 100 });
+            prevGrid = grid;
+            if (i < 4) await page.waitForTimeout(800);
+          }
+        }
+      } catch { /* best-effort */ }
+    }
+
     return {
       viewport: { width: vp.width, height: vp.height },
       page: { ...metrics, sectionCount: sections.length, heightVh: Math.round((metrics.docHeight / vp.height) * 100) / 100 },
@@ -448,6 +554,8 @@ async function probeViewport(browser, url, name, opts) {
       } : null,
       loading: { forced: reLoad.forced?.length || 0, overlays: reLoad.overlays?.length || 0 },
       loadingScreens,
+      glCapture,
+      canvasFrames,
     };
   } finally {
     await context.close().catch(() => {});
@@ -534,6 +642,7 @@ export async function captureFingerprint(opts) {
   for (const [name, vp] of Object.entries(fingerprint.viewports).filter(([n]) => names.includes(n))) {
     const count = vp.sections?.length || 0;
     if (count < 3) warnings.push({ viewport: name, message: `Solo se detectaron ${count} sección(es). Revisa que el contenido no esté dentro de un contenedor fijo o cargado por JS.` });
+    if (vp.glCapture?.shaders?.length) warnings.push({ viewport: name, message: `WebGL detectado: se capturaron ${vp.glCapture.programCount} programa(s) GLSL (${vp.glCapture.shaders.length} fuentes únicas en spec.json → glCapture)${vp.canvasFrames?.length ? ` y una secuencia de ${vp.canvasFrames.length} frames del canvas` : ""}.` });
     if (vp.loadingScreens?.length) warnings.push({ viewport: name, message: `Pantalla de carga detectada (${vp.loadingScreens.map((s) => `${s.desc} ~${s.durationMs}ms`).join(", ")}): su animación viaja en loadingScreens/spec.json y en el PROMPT.md para replicarla tal cual.` });
     if (vp.loading?.forced) warnings.push({ viewport: name, message: `Se ocultó una pantalla de carga que no terminaba (${vp.loading.forced} elemento(s)); las capturas muestran el contenido real.` });
   }

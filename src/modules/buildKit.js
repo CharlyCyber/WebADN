@@ -358,6 +358,31 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, 
     }
     L.push("Con `prefers-reduced-motion` el loader no debe bloquear: acorta u omite la animación pero mantén la salida hacia el contenido.", "");
   }
+  // Escena WebGL/Juego: GLSL real compilado + frames del canvas + assets.
+  if (d.glCapture || d.canvasFrames?.length) {
+    L.push("## WebGL / juego 3D (recrea la escena, no la foto)", "");
+    const gl = d.glCapture;
+    if (gl) {
+      const bits = [];
+      if (gl.renderer) bits.push(`renderer: ${gl.renderer}`);
+      bits.push(`${gl.contexts} contexto(s) WebGL`);
+      if (gl.extensions?.length) bits.push(`${gl.extensions.length} extensiones`);
+      L.push(`- ${bits.join(" · ")}.`);
+      if (gl.shaders?.length) {
+        L.push(`- Se capturaron los shaders que la referencia compiló de verdad: **${gl.programCount} programa(s)** enlazados desde **${gl.shaders.length} fuente(s) GLSL única(s)**. Las fuentes completas van en \`spec.json\` → \`glCapture.shaders\` (vertex/fragment) con el emparejamiento en \`glCapture.programs\`: reutiliza ese GLSL tal cual (o su equivalente directo en tu motor) para obtener los mismos materiales, iluminación y efectos.${gl.truncated ? " (La captura se truncó por tamaño: están las primeras fuentes; el resto sigue el mismo patrón.)" : ""}`);
+      }
+    }
+    if (d.canvasFrames?.length) {
+      const frames = d.canvasFrames.map((f) => f.diffFromPrev === null || f.diffFromPrev === undefined ? f.file : `${f.file} (similitud con el anterior: ${f.diffFromPrev})`);
+      L.push(`- Secuencia temporal del canvas en \`screenshots/\` (frames cada ~800ms, con su similitud mutua): ${frames.join(", ")}. Estudia qué se mueve entre frames (agua, personaje, cámara, partículas) y reproduce ese movimiento idle; una similitud de 1 sería escena quieta.`);
+    }
+    const endpoints = fingerprint.network?.endpoints || d.network?.endpoints || [];
+    const worldAssets = endpoints.filter((e) => /\.(glb|gltf|fbx|obj|stl|png|jpe?g|webp|mp3|ogg|wav|m4a)([?#]|$)/i.test(e.endpoint || "")).slice(0, 15);
+    if (worldAssets.length) {
+      L.push(`- Assets que la referencia carga para el mundo (modelos/texturas/audio; recrea equivalentes, no copies los archivos): ${worldAssets.map((e) => `\`${e.endpoint}\` ×${e.count}`).join(", ")}.`);
+    }
+    L.push("La lógica de juego (movimiento, colisiones, diálogos) no es medible desde el DOM: reconstrúyela solo en la medida que las capturas y el comportamiento visible la evidencien, sin inventar sistemas completos no observados.", "");
+  }
   L.push("## Criterios de aceptación", "");
   L.push("- `webadn compare` ≥ 85 global y ninguna dimensión por debajo de 70.");
   L.push("- Sin scroll horizontal accidental en 390px.");
