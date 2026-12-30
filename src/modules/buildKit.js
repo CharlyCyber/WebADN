@@ -335,6 +335,29 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, 
     L.push(`En móvil se midieron ${ms.reveals || 0} entradas, ${ms.scrubs || 0} elementos ligados al scroll, ${ms.pins || 0} pin(s) y ${ms.loops || 0} bucle(s): mantén el movimiento también en móvil en esa proporción.`, "");
   }
   L.push("## Hover (escritorio)", "", hoverDetail(d), "");
+  // Pantallas de carga / intro medidas durante la navegación (loadingScreens).
+  if (d.loadingScreens?.length) {
+    L.push("## Pantallas de carga / intro (replicar la animación tal cual)", "");
+    L.push("La referencia no muestra el contenido de inmediato: primero aparece una pantalla de carga. Reprodúcela con el mismo elemento, el mismo texto/progreso, la misma duración visible y la misma animación, y ocúltala igual que la referencia (el contenido se revela al terminar el loader, no antes). Si la referencia capturó frames del loader, ábrelos desde `screenshots/` para calcar su aspecto:", "");
+    for (const s of d.loadingScreens) {
+      const bits = [`overlay \`${s.desc}\``, `visible ~${s.visibleFromMs}–${s.visibleUntilMs}ms (${s.durationMs}ms)`];
+      if (s.background) bits.push(`fondo ${s.background}`);
+      if (s.text) bits.push(`texto “${s.text}”`);
+      if (s.progress) bits.push(`progreso 0→${s.progress.max}% (valores medidos: ${s.progress.values.join(", ")})`);
+      if (s.shots?.length) bits.push(`capturas: ${s.shots.join(", ")}`);
+      L.push(`- ${bits.join(" · ")}`);
+      for (const a of s.animations || []) {
+        const abits = [];
+        if (a.durationMs) abits.push(`${a.durationMs}ms`);
+        if (a.easing) abits.push(a.easing);
+        if (a.delayMs) abits.push(`delay ${a.delayMs}ms`);
+        if (a.iterations && a.iterations !== 1) abits.push(a.iterations === Infinity || a.iterations === "Infinity" ? "bucle infinito" : `${a.iterations} iteraciones`);
+        if (a.target && a.target !== "self") abits.push(`en \`${a.target}\``);
+        L.push(`  - Animación \`${a.name}\`${abits.length ? `: ${abits.join(" · ")}` : ""}`);
+      }
+    }
+    L.push("Con `prefers-reduced-motion` el loader no debe bloquear: acorta u omite la animación pero mantén la salida hacia el contenido.", "");
+  }
   L.push("## Criterios de aceptación", "");
   L.push("- `webadn compare` ≥ 85 global y ninguna dimensión por debajo de 70.");
   L.push("- Sin scroll horizontal accidental en 390px.");

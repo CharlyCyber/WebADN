@@ -13,6 +13,7 @@ import { createNetworkRecorder } from "./networkCapture.js";
 import { inspectWasmUrls, glslShadersFromWasm } from "./wasmInspector.js";
 import { summarizeRepeatability } from "./noiseFloor.js";
 import { extractBreakpointWidths, planBreakpointViewports, parseBreakpointViewportName, breakpointViewportName } from "./breakpoints.js";
+import { summarizeLoadingScreens } from "./loadingScreens.js";
 
 export const FINGERPRINT_VERSION = 5;
 
@@ -148,6 +149,10 @@ async function probeViewport(browser, url, name, opts) {
   // Unificación (Fase A): la misma pasada de sonda también mapea la red y,
   // si hay .wasm, lo inspecciona — antes eso solo pasaba en el scraper.
   const collectNet = opts.collectNetwork !== false && (name === "desktop" || name === opts.primaryViewport);
+  // La pantalla de carga solo se muestrea en el viewport primario: ocurre
+  // una vez por navegación y el kit la describe desde ahí.
+  const collectLoader = name === "desktop" || name === opts.primaryViewport;
+  const loadingShots = [];
   const networkRecorder = collectNet ? createNetworkRecorder() : null;
   if (networkRecorder) {
     page.on("request", (req) => { try { networkRecorder.request({ url: req.url(), method: req.method(), resourceType: req.resourceType() }); } catch {} });
@@ -168,18 +173,119 @@ async function probeViewport(browser, url, name, opts) {
         };
       }, Number(freezeSeed) >>> 0);
     }
+    // Recorder de pantalla de carga: muestreo in-page desde el primer
+    // instante (antes de los scripts de la página) de overlays que cubren
+    // la pantalla. Al final se resume con summarizeLoadingScreens().
+    if (collectLoader) {
+      await page.addInitScript(() => {
+        const session = { startedAt: Date.now(), samples: [], endedAt: null };
+        (window.__WADN_LOADER ??= { sessions: [] }).sessions.push(session);
+        const t0 = performance.now();
+        let misses = 0;
+        const descOf = (el) => {
+          if (!el || el === document.documentElement) return "html";
+          let s = String(el.tagName || "el").toLowerCase();
+          if (el.id) s += "#" + el.id;
+          const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/).filter(Boolean).slice(0, 3) : [];
+          if (cls.length) s += "." + cls.join(".");
+          return s.slice(0, 80);
+        };
+        const timer = setInterval(() => {
+          const now = performance.now() - t0;
+          if (now > 25000) { clearInterval(timer); return; }
+          if (!document.body) return;
+          const W = window.innerWidth || 1, H = window.innerHeight || 1;
+          const found = [];
+          const foundEls = [];
+          const els = document.body.querySelectorAll("*");
+          let checked = 0;
+          for (const el of els) {
+            if (++checked > 6000 || found.length >= 3) break;
+            if (foundEls.some((p) => p !== el && p.contains(el))) continue; // quedarse con el overlay exterior
+            let cs;
+            try { cs = getComputedStyle(el); } catch { continue; }
+            if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
+            if (cs.position !== "fixed" && cs.position !== "absolute") continue;
+            const r = el.getBoundingClientRect();
+            if (r.width < W * 0.6 || r.height < H * 0.45) continue;
+            const coverage = Math.round((r.width * r.height) / (W * H) * 100) / 100;
+            if (coverage < 0.3) continue;
+            const text = (el.innerText || "").replace(/\s+/g, " ").trim().slice(0, 160);
+            let progress = null;
+            const pm = /(\d{1,3})\s*%/.exec(text);
+            if (pm) progress = Number(pm[1]);
+            const bar = el.querySelector ? el.querySelector('[role="progressbar"]') : null;
+            if (bar) { const v = Number(bar.getAttribute("aria-valuenow")); if (Number.isFinite(v)) progress = v; }
+            let animations = [];
+            try {
+              animations = (el.getAnimations ? el.getAnimations({ subtree: true }) : []).slice(0, 14).map((a) => {
+                let timing = {};
+                try { timing = a.effect?.getTiming ? a.effect.getTiming() : {}; } catch {}
+                return {
+                  name: a.animationName || (a.constructor?.name === "CSSTransition" ? "transition" : "waapi"),
+                  durationMs: timing.duration ?? null,
+                  delayMs: timing.delay ?? 0,
+                  iterations: timing.iterations ?? 1,
+                  easing: timing.easing || null,
+                  playState: a.playState || null,
+                  target: a.target === el ? "self" : descOf(a.target)
+                };
+              });
+            } catch {}
+            foundEls.push(el);
+            found.push({ desc: descOf(el), text, coverage, position: cs.position, zIndex: cs.zIndex, background: cs.backgroundColor, color: cs.color, opacity: cs.opacity, progress, animations });
+          }
+          if (found.length) {
+            misses = 0;
+            session.samples.push({ t: Math.round(now), candidates: found });
+          } else if (session.samples.length) {
+            if (++misses >= 4) { session.endedAt = Math.round(now); clearInterval(timer); }
+          }
+        }, 120);
+      });
+    }
     await page.addInitScript(probeLib);
     await page.addInitScript((ms) => {
       const go = () => window.__WADN && window.__WADN.startIntro(ms);
       if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go, { once: true }); else go();
     }, depth.intro);
     progress(`Cargando (${name} ${vp.width}×${vp.height})...`);
-    try {
-      await page.goto(url, { waitUntil: "load", timeout: opts.timeoutMs });
-    } catch (err) {
+    const gotoPromise = page.goto(url, { waitUntil: "load", timeout: opts.timeoutMs })
+      .then(() => ({ ok: true }))
+      .catch((err) => ({ err }));
+    // Mientras el loader existe, capturar frames tempranos (el recorder
+    // in-page ya está muestreando overlay + animaciones).
+    if (collectLoader) {
+      let gotoDone = false, gotoDoneAt = 0;
+      gotoPromise.then(() => { gotoDone = true; gotoDoneAt = Date.now(); });
+      let lastShot = 0;
+      const hardDeadline = Date.now() + 15000;
+      while (Date.now() < hardDeadline) {
+        const st = await page.evaluate(() => {
+          const s = (window.__WADN_LOADER?.sessions || []).at(-1);
+          return s ? { samples: s.samples.length, ended: s.endedAt != null } : null;
+        }).catch(() => null);
+        const active = !!(st && st.samples > 0 && !st.ended);
+        if (active && loadingShots.length < 3 && opts.shotsDir && Date.now() - lastShot > 800) {
+          try {
+            await mkdir(opts.shotsDir, { recursive: true });
+            const file = `${opts.prefix || ""}${name}-loading-${loadingShots.length + 1}.png`;
+            await page.screenshot({ path: join(opts.shotsDir, file), timeout: 8000 });
+            loadingShots.push(file);
+            lastShot = Date.now();
+          } catch { /* sin captura temprana */ }
+        }
+        if (st?.ended) break;
+        if (gotoDone && (!st || st.samples === 0)) break;
+        if (gotoDone && Date.now() - gotoDoneAt > 5000) break;
+        await page.waitForTimeout(250);
+      }
+    }
+    const gotoResult = await gotoPromise;
+    if (gotoResult.err) {
       // Sitios con streams eternos nunca disparan "load": seguimos si hay DOM.
       const ready = await page.evaluate(() => document.readyState).catch(() => "loading");
-      if (ready === "loading") throw new Error(`No se pudo cargar ${url}: ${err.message.split("\n")[0]}`);
+      if (ready === "loading") throw new Error(`No se pudo cargar ${url}: ${gotoResult.err.message.split("\n")[0]}`);
     }
     await page.evaluate(() => Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 4000))])).catch(() => {});
     await page.waitForTimeout(opts.settleMs ?? 1800);
@@ -308,6 +414,17 @@ async function probeViewport(browser, url, name, opts) {
       } catch { /* best-effort */ }
     }
 
+    // Pantalla de carga/intro: resumen de la primera sesión muestreada,
+    // con las capturas tempranas tomadas mientras el loader existía.
+    let loadingScreens = [];
+    if (collectLoader) {
+      try {
+        const loaderSession = await page.evaluate(() => (window.__WADN_LOADER?.sessions || [])[0] || null);
+        loadingScreens = summarizeLoadingScreens(loaderSession);
+        if (loadingScreens.length && loadingShots.length) loadingScreens[0].shots = loadingShots;
+      } catch { /* best-effort */ }
+    }
+
     return {
       viewport: { width: vp.width, height: vp.height },
       page: { ...metrics, sectionCount: sections.length, heightVh: Math.round((metrics.docHeight / vp.height) * 100) / 100 },
@@ -330,6 +447,7 @@ async function probeViewport(browser, url, name, opts) {
         uniforms: [...new Set(wasmModules.flatMap((m) => m.uniforms || []))]
       } : null,
       loading: { forced: reLoad.forced?.length || 0, overlays: reLoad.overlays?.length || 0 },
+      loadingScreens,
     };
   } finally {
     await context.close().catch(() => {});
@@ -416,6 +534,7 @@ export async function captureFingerprint(opts) {
   for (const [name, vp] of Object.entries(fingerprint.viewports).filter(([n]) => names.includes(n))) {
     const count = vp.sections?.length || 0;
     if (count < 3) warnings.push({ viewport: name, message: `Solo se detectaron ${count} sección(es). Revisa que el contenido no esté dentro de un contenedor fijo o cargado por JS.` });
+    if (vp.loadingScreens?.length) warnings.push({ viewport: name, message: `Pantalla de carga detectada (${vp.loadingScreens.map((s) => `${s.desc} ~${s.durationMs}ms`).join(", ")}): su animación viaja en loadingScreens/spec.json y en el PROMPT.md para replicarla tal cual.` });
     if (vp.loading?.forced) warnings.push({ viewport: name, message: `Se ocultó una pantalla de carga que no terminaba (${vp.loading.forced} elemento(s)); las capturas muestran el contenido real.` });
   }
   if (warnings.length) fingerprint.warnings = warnings;
