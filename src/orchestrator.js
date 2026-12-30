@@ -132,7 +132,7 @@ async function runRobotsCheck(ctx, config) {
   if (!robots.allowed) {
     const reason = robots.reason || "robots.txt bloquea el acceso";
     log("info", "robots", `BLOQUEADO: ${reason}`);
-    throw new Error(`${reason}. Usa --ignore-robots para forzar.`);
+    throw new Error(`${reason}. Si el sitio es tuyo o tienes permiso para analizarlo, reintenta marcando «Ignorar robots.txt» en Opciones en el panel o con --ignore-robots en la CLI.`);
   }
   if (robots.allowed) log("info", "robots", "Permitido por robots.txt");
   return {};

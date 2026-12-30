@@ -68,7 +68,7 @@ export async function runQuickKit(config) {
   if (!config.ignoreRobots) {
     let robots = { allowed: true };
     try { robots = await checkRobotsTxt(config.url); } catch { /* sin robots.txt accesible: se continúa */ }
-    if (!robots.allowed) throw new Error(`${robots.reason || "robots.txt no permite analizar este sitio"}.`);
+    if (!robots.allowed) throw new Error(`${robots.reason || "robots.txt no permite analizar este sitio"}. Si el sitio es tuyo o tienes permiso para analizarlo, marca «Ignorar robots.txt» en Opciones y reintenta (o usa --ignore-robots en la CLI).`);
   }
 
   const paths = createRunFolder(config.url, briefKey, cachePreset);

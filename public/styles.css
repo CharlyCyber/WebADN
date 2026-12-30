@@ -93,6 +93,8 @@ input::placeholder, textarea::placeholder { color: #5d6573; }
 .more[open] > summary { margin-bottom: 12px; }
 .more .field + .check, .more .check + .check { margin-top: 12px; }
 .check { display: flex; align-items: flex-start; gap: 10px; color: var(--muted); font-size: 0.9rem; cursor: pointer; }
+/* Resalte cuando el servidor bloquea por robots.txt y hay que decidir aquí */
+.check.needs-attention { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 10px; background: rgba(168, 240, 28, 0.10); color: var(--text); }
 .check input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); flex: none; }
 
 .btn {

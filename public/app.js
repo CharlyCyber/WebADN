@@ -207,6 +207,19 @@ $("#extractForm").addEventListener("submit", async (event) => {
     setView("kit");
   } catch (error) {
     extractProgress.stop(`No se pudo extraer: ${error.message}`);
+    // Si el bloqueo es robots.txt, enseñar la salida: abrir Opciones y
+    // resaltar el checkbox de ignorarlo (el error ya trae la regla exacta).
+    if (/robots/i.test(error.message || "")) {
+      const details = $("#extractForm details.more");
+      if (details) details.open = true;
+      const check = $('input[name="ignoreRobots"]');
+      const label = check?.closest(".check");
+      if (label) {
+        label.classList.add("needs-attention");
+        label.scrollIntoView({ block: "center", behavior: "smooth" });
+        check.addEventListener("change", () => label.classList.remove("needs-attention"), { once: true });
+      }
+    }
   } finally {
     document.body.classList.remove("is-working");
   }
