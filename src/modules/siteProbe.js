@@ -194,7 +194,7 @@ async function probeViewport(browser, url, name, opts) {
         };
         const timer = setInterval(() => {
           const now = performance.now() - t0;
-          if (now > 9000) { clearInterval(timer); return; }
+          if (now > 15000) { clearInterval(timer); return; }
           if (!document.body) return;
           const W = window.innerWidth || 1, H = window.innerHeight || 1;
           const found = [];
