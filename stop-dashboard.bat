@@ -1,6 +1,6 @@
 @echo off
 REM WebADN — Detiene el servidor node que corre en background.
-REM Usa el PID guardado por start-dashboard-hidden.vbs; si no existe, busca node.exe.
+REM Busca el proceso que escucha en el puerto 4173 y lo detiene.
 
 cd /d "%~dp0"
 set "PIDFILE=webadn-server.pid"

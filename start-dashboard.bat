@@ -33,7 +33,7 @@ REM 4) Esperar a que el puerto 4173 responda ANTES de abrir el navegador
 echo Esperando a que el servidor este listo...
 :waitloop
 timeout /t 1 /nobreak >nul
-powershell -NoProfile -Command "try{(New-Object Net.Sockets.TcpClient('127.0.0.1',4173)).Close()}catch{exit 1}"
+node -e "require('net').connect(4173,'127.0.0.1').on('connect',function(){process.exit(0)}).on('error',function(){process.exit(1)})" 2>nul
 if errorlevel 1 goto waitloop
 
 REM 5) Abrir el navegador
