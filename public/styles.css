@@ -593,8 +593,17 @@ h1 { color: var(--ink); text-shadow: none; }
     scrollbar-width: thin; scrollbar-color: #c6beb2 transparent;
   }
   /* Extraer: hero compacto, formulario sin empujar, recientes ocupan el resto */
-  #view-extract .hero { flex: none; min-height: 116px; margin-bottom: 10px; max-width: 760px; }
-  #view-extract .helix { --h: 122px; --w: 72px; }
+  #view-extract { position: relative; }
+  #view-extract .hero { position: static; flex: none; min-height: 116px; margin-bottom: 10px; max-width: none; }
+  /* Hélice protagonista: grande y anclada a la derecha, ocupando el hueco
+     vacío del panel (fuera del flujo: el hero deja de contenerla). */
+  #view-extract .helix {
+    --h: clamp(300px, 58vh, 600px); --w: clamp(150px, 19vw, 260px);
+    position: absolute; right: clamp(28px, 7vw, 130px); top: 40%; margin: 0;
+    transform: translateY(-50%) rotateZ(24deg) rotateX(-8deg);
+    pointer-events: none;
+  }
+  #view-extract .rung i { width: clamp(12px, 1.3vw, 19px); height: clamp(12px, 1.3vw, 19px); }
   #view-extract .form-card { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
   #recentSheet { flex: 1; min-height: 0; margin-bottom: 0; }
   #recentSheet:not([hidden]) { display: flex; flex-direction: column; }
