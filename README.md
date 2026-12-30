@@ -51,7 +51,7 @@ siguientes de este README: [Instalación](#instalación), [Uso CLI](#uso-cli) y
 
 ### Estado honesto
 
-Proyecto activo y de código abierto. Detecta stack, tokens de diseño,
+Proyecto activo con código fuente disponible bajo licencia no comercial. Detecta stack, tokens de diseño,
 animaciones, estructura y assets, y puntúa la fidelidad en ocho dimensiones.
 Límites conocidos: el interior de WebGL/canvas se captura pero no se mide por
 dentro; interacciones complejas (arrastre, audio) pueden no dispararse; sitios
@@ -296,3 +296,12 @@ Incluye tests de integración para:
 - Análisis de tokens de diseño
 - Cálculo de fidelity score
 - Composición del mega brief
+
+
+## Licencia
+
+El código original de WebADN está disponible bajo [PolyForm Noncommercial 1.0.0](LICENSE). Se permite el uso, estudio, modificación y redistribución para fines no comerciales, conforme a los términos de esa licencia. El uso comercial requiere una licencia escrita independiente de Charli Rodríguez.
+
+Las dependencias y componentes de terceros conservan sus propias licencias. La licencia de este repositorio no concede derechos sobre las webs que se analicen, sus marcas, textos, imágenes, código ni otros contenidos externos.
+
+Este proyecto es source-available, no Open Source en el sentido formal de OSI, porque no permite todos los usos comerciales.
