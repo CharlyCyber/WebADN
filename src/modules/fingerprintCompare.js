@@ -2,6 +2,9 @@
 // dimensión más una lista priorizada de diferencias accionables.
 // Función pura: no toca disco ni navegador.
 
+import { heightToleranceFraction } from "./noiseFloor.js";
+import { groupRepairIssues } from "./repairPlan.js";
+
 export const DIMENSIONS = ["structure", "layout", "typography", "color", "motion", "interaction", "effects", "perceptual"];
 
 export const DIMENSION_LABELS = {
@@ -149,14 +152,19 @@ function compareFixedLayout(R, B, issues, vp) {
   return wavg(scores.map((score) => [score, 1]));
 }
 
-function compareLayout(R, B, pairs, issues, vp) {
+function compareLayout(R, B, pairs, issues, vp, noiseFloor = null) {
   const items = [];
+  const heightTol = heightToleranceFraction(noiseFloor);
   for (const [a, b] of pairs) {
     if (a === null || b === null) continue;
     const r = R.sections[a], g = B.sections[b];
     const L = label(r);
     const w = Math.min(1.5, Math.max(0.2, r.hVh));
-    const hS = ratio(r.hVh, g.hVh, 0.05), cS = ratio(r.cols, g.cols);
+    let hS = ratio(r.hVh, g.hVh, 0.05);
+    // Banda de tolerancia calibrada: si la propia referencia varía entre
+    // mediciones más que esta diferencia, no es una desviación del build.
+    if (heightTol > 0 && r.hVh && g.hVh && Math.abs(r.hVh - g.hVh) / Math.max(r.hVh, g.hVh) <= heightTol) hS = 1;
+    const cS = ratio(r.cols, g.cols);
     const aS = r.align && g.align ? (r.align === g.align ? 1 : 0.4) : null;
     const pt = r.padTop !== null && g.padTop !== null ? ratio(r.padTop, g.padTop, 24) : null;
     const pb = r.padBottom !== null && g.padBottom !== null ? ratio(r.padBottom, g.padBottom, 24) : null;
@@ -440,14 +448,18 @@ export function gridSim(a, b) {
   return 0.8 * color + 0.2 * ratio(a.detail, b.detail, 1.5);
 }
 
-function comparePerceptual(R, B, pairs, issues, vp) {
+function comparePerceptual(R, B, pairs, issues, vp, noiseFloor = null) {
   const items = [];
+  const volatile = new Set(noiseFloor?.summary?.volatileSections ?? noiseFloor?.volatileSections ?? []);
   for (const [a, b] of pairs) {
     if (a === null || b === null) continue;
     const r = R.sections[a], g = B.sections[b];
     const s = gridSim(r.grid, g.grid);
     if (s === null) continue;
     const w = Math.min(1.5, Math.max(0.2, r.hVh));
+    // Secciones volátiles entre mediciones (vídeo, canvas, reloj): se mide
+    // su huella, no su contenido en vivo — se excluyen de la media visual.
+    if (volatile.has(a)) continue;
     items.push([s, w]);
     if (s < 0.6) issues.push({ severity: s < 0.4 ? "high" : "medium", dimension: "perceptual", viewport: vp, section: a, title: `${label(r)}: la composición visual no se parece`, expected: `ver captura ${r.shot || ""}`.trim(), actual: `ver captura ${g.shot || ""} (similitud ${Math.round(s * 100)}%)`.trim(), weight: (1 - s) * w / Math.max(1, pairs.length) });
   }
@@ -559,10 +571,10 @@ function checkInteractionContract(R, B, issues, vp) {
 }
 
 // ---------- API ----------
-function compareViewport(R, B, vp, ignore) {
+function compareViewport(R, B, vp, ignore, noiseFloor = null) {
   const issues = [];
   const pairs = alignSections(R.sections, B.sections);
-  const sectionLayout = compareLayout(R, B, pairs, issues, vp);
+  const sectionLayout = compareLayout(R, B, pairs, issues, vp, noiseFloor);
   const fixedLayout = compareFixedLayout(R, B, issues, vp);
   const dims = {
     structure: compareStructure(R, B, pairs, issues, vp),
@@ -572,7 +584,7 @@ function compareViewport(R, B, vp, ignore) {
     motion: compareMotion(R, B, pairs, issues, vp),
     interaction: compareInteraction(R, B, issues, vp),
     effects: compareEffects(R, B, issues, vp),
-    perceptual: comparePerceptual(R, B, pairs, issues, vp),
+    perceptual: comparePerceptual(R, B, pairs, issues, vp, noiseFloor),
   };
   // Penalización por medios rotos / cobertura de medios ausente.
   const mediaPenalty = checkMediaIntegrity(R, B, issues, vp);
@@ -604,8 +616,9 @@ function compareViewport(R, B, vp, ignore) {
 export function compareFingerprints(ref, build, { ignore = [] } = {}) {
   const names = Object.keys(ref.viewports || {}).filter((n) => build.viewports?.[n]);
   if (!names.length) throw new Error("Las huellas no comparten ningún viewport comparable.");
+  const noiseFloor = ref.noiseFloor || build.noiseFloor || null;
   const viewports = {};
-  for (const n of names) viewports[n] = compareViewport(ref.viewports[n], build.viewports[n], n, ignore);
+  for (const n of names) viewports[n] = compareViewport(ref.viewports[n], build.viewports[n], n, ignore, noiseFloor);
   const vw = (n) => VIEWPORT_WEIGHTS[n] ?? 0.5;
   const overall = wavg(names.map((n) => [viewports[n].score, vw(n)])) ?? 0;
   const dimensions = {};

@@ -56,10 +56,15 @@ if (args[0] === "compare" && args.some((a) => a === "--ref" || a === "--build"))
     const { report, markdown, outDir } = await runCompare({
       ref, buildUrl, outDir: get("--out"), depth: get("--depth"),
       ignore: (get("--ignore") || "").split(",").map((s) => s.trim()).filter(Boolean),
+      discoverBreakpoints: args.includes("--breakpoints") || undefined,
+      variants: get("--variants") ? get("--variants").split(",").map((s) => s.trim()).filter(Boolean) : undefined,
+      repeat: get("--repeat") ? Math.max(1, Number(get("--repeat")) || 1) : undefined,
+      freezeSeed: get("--freeze-seed") !== undefined ? Math.trunc(Number(get("--freeze-seed"))) : undefined,
       onProgress: (p) => process.stderr.write(`· ${p.message}\n`)
     });
     process.stdout.write(args.includes("--json") ? JSON.stringify(report, null, 2) + "\n" : markdown);
     process.stderr.write(`\nInforme guardado en: ${outDir}\n`);
+    process.stderr.write(`Plan de reparación (REPAIR.md) en: ${outDir}/REPAIR.md\n`);
     const min = Number(get("--min"));
     process.exit(Number.isFinite(min) && min > 0 && report.score < min ? 2 : 0);
   } catch (err) {

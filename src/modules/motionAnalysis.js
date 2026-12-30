@@ -95,7 +95,14 @@ export function analyzeMotion(raw = [], { vh = 900, totalStops = 0, sectionCount
         const distinct = new Set(vals.map((v) => Math.round(v / (THRESH[i] / 2)))).size;
         if (range > THRESH[i] * 2 && distinct >= 3 && monotonic(vals)) {
           const dy = settled[settled.length - 1].y - settled[0].y;
-          scrubProps.push({ prop: PROPS[i], from: r1(vals[0]), to: r1(vals[vals.length - 1]), ...(PROPS[i] === "y" && dy ? { speed: Math.round(((vals[vals.length - 1] - vals[0]) / dy) * 100) / 100 } : {}) });
+          // Curva valor(scroll) muestreada: el agente interpola la función
+          // real en vez de adivinarla desde from/to (Fase C).
+          const stride = Math.max(1, Math.ceil(settled.length / 24));
+          const curve = [];
+          settled.forEach((s, k) => {
+            if (k % stride === 0 || k === settled.length - 1) curve.push({ y: Math.round(s.y), v: r1(s.l[i]) });
+          });
+          scrubProps.push({ prop: PROPS[i], from: r1(vals[0]), to: r1(vals[vals.length - 1]), curve, ...(PROPS[i] === "y" && dy ? { speed: Math.round(((vals[vals.length - 1] - vals[0]) / dy) * 100) / 100 } : {}) });
         }
       }
     }

@@ -9,6 +9,10 @@ import { decodePng } from "./colorQuantizer.js";
 import { handleOverlays } from "./overlayHandler.js";
 import { waitForLoadingOverlays, hideLoadingOverlays } from "./loadingOverlay.js";
 import { probeInteractionContract } from "./interactionContract.js";
+import { createNetworkRecorder } from "./networkCapture.js";
+import { inspectWasmUrls, glslShadersFromWasm } from "./wasmInspector.js";
+import { summarizeRepeatability } from "./noiseFloor.js";
+import { extractBreakpointWidths, planBreakpointViewports, parseBreakpointViewportName, breakpointViewportName } from "./breakpoints.js";
 
 export const FINGERPRINT_VERSION = 5;
 
@@ -111,16 +115,59 @@ async function probeHover(page, depth, vp) {
   return { targets: results, byKind, customCursor: cursor };
 }
 
+/**
+ * Resuelve cualquier nombre de viewport conocido: los fijos, los de
+ * breakpoint descubierto (`bp-768`) y las variantes de escritorio
+ * (`desktop-dark`, `desktop-reduced`). Devuelve null si no se reconoce.
+ */
+export function resolveViewportSpec(name) {
+  if (PROBE_VIEWPORTS[name]) return PROBE_VIEWPORTS[name];
+  const bpWidth = parseBreakpointViewportName(name);
+  if (bpWidth) {
+    const mobile = bpWidth < 600;
+    return {
+      width: bpWidth, height: mobile ? 844 : 900, isMobile: mobile, hasTouch: mobile,
+      userAgent: mobile ? PROBE_VIEWPORTS.mobile.userAgent : PROBE_VIEWPORTS.desktop.userAgent
+    };
+  }
+  if (name === "desktop-dark") return { ...PROBE_VIEWPORTS.desktop, colorScheme: "dark" };
+  if (name === "desktop-reduced") return { ...PROBE_VIEWPORTS.desktop, reducedMotion: "reduce" };
+  return null;
+}
+
 async function probeViewport(browser, url, name, opts) {
-  const vp = PROBE_VIEWPORTS[name];
+  const vp = opts.vpSpec || resolveViewportSpec(name) || PROBE_VIEWPORTS.desktop;
   const depth = DEPTHS[opts.depth] || DEPTHS.standard;
   const progress = (message) => opts.onProgress?.({ step: `probe-${name}`, message });
   const context = await browser.newContext({
     viewport: { width: vp.width, height: vp.height }, userAgent: vp.userAgent, isMobile: vp.isMobile, hasTouch: vp.hasTouch,
-    deviceScaleFactor: 1, reducedMotion: "no-preference", ignoreHTTPSErrors: true,
+    deviceScaleFactor: 1, reducedMotion: vp.reducedMotion || "no-preference", ignoreHTTPSErrors: true,
+    ...(vp.colorScheme ? { colorScheme: vp.colorScheme } : {}),
   });
   const page = await context.newPage();
+  // Unificación (Fase A): la misma pasada de sonda también mapea la red y,
+  // si hay .wasm, lo inspecciona — antes eso solo pasaba en el scraper.
+  const collectNet = opts.collectNetwork !== false && (name === "desktop" || name === opts.primaryViewport);
+  const networkRecorder = collectNet ? createNetworkRecorder() : null;
+  if (networkRecorder) {
+    page.on("request", (req) => { try { networkRecorder.request({ url: req.url(), method: req.method(), resourceType: req.resourceType() }); } catch {} });
+    page.on("response", (res) => { try { networkRecorder.response({ url: res.url(), status: res.status(), contentType: (res.headers() || {})["content-type"] || "" }); } catch {} });
+  }
   try {
+    // Determinismo opcional: semilla fija para Math.random (contenido
+    // pseudoaleatorio reproducible entre mediciones).
+    const freezeSeed = opts.freezeSeed ?? (process.env.WEBADN_FREEZE_SEED ? Number(process.env.WEBADN_FREEZE_SEED) : null);
+    if (Number.isFinite(freezeSeed)) {
+      await page.addInitScript((seed) => {
+        let t = (seed >>> 0) || 1;
+        Math.random = () => {
+          t += 0x6D2B79F5;
+          let r = Math.imul(t ^ (t >>> 15), 1 | t);
+          r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+          return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+        };
+      }, Number(freezeSeed) >>> 0);
+    }
     await page.addInitScript(probeLib);
     await page.addInitScript((ms) => {
       const go = () => window.__WADN && window.__WADN.startIntro(ms);
@@ -248,6 +295,19 @@ async function probeViewport(browser, url, name, opts) {
     // Contrato de interacciones (menú, accordeon, tabs, carrusel, modal, formularios).
     const interactionContract = await probeInteractionContract(page).catch(() => ({ components: [], summary: { total: 0, byType: {} } }));
 
+    // Red + WASM de esta misma pasada (solo viewport primario).
+    let network = null;
+    let wasmModules = null;
+    if (networkRecorder) {
+      try {
+        network = networkRecorder.finalize(url);
+        const wasmUrls = [...new Set(networkRecorder.entries().map((e) => e.url).filter((u) => /\.wasm(?:[?#]|$)/i.test(u)))];
+        if (wasmUrls.length) {
+          wasmModules = await inspectWasmUrls(wasmUrls, { onProgress: opts.onProgress }).catch(() => null);
+        }
+      } catch { /* best-effort */ }
+    }
+
     return {
       viewport: { width: vp.width, height: vp.height },
       page: { ...metrics, sectionCount: sections.length, heightVh: Math.round((metrics.docHeight / vp.height) * 100) / 100 },
@@ -261,6 +321,14 @@ async function probeViewport(browser, url, name, opts) {
         reveals: motion.reveals, scrubs: motion.scrubs, pins: motion.pins, loops: motion.loops, fixed: motion.fixed,
       },
       hover,
+      breakpoints: style.breakpoints || null,
+      network,
+      wasmModules,
+      webgl: wasmModules ? {
+        wasmModules,
+        shaderDetails: glslShadersFromWasm(wasmModules),
+        uniforms: [...new Set(wasmModules.flatMap((m) => m.uniforms || []))]
+      } : null,
       loading: { forced: reLoad.forced?.length || 0, overlays: reLoad.overlays?.length || 0 },
     };
   } finally {
@@ -283,22 +351,69 @@ function summarizeRunning(anims = []) {
  * @param {{url:string, browser:import("playwright").Browser, shotsDir?:string, prefix?:string, viewports?:string[], depth?:string, timeoutMs?:number, settleMs?:number, onProgress?:Function}} opts
  */
 export async function captureFingerprint(opts) {
-  const names = (opts.viewports || ["desktop", "mobile"]).filter((n) => PROBE_VIEWPORTS[n]);
+  const requested = (opts.viewports || ["desktop", "mobile"]).filter((n) => resolveViewportSpec(n));
+  const names = requested.length ? requested : ["desktop"];
   const fingerprint = { version: FINGERPRINT_VERSION, url: opts.url, capturedAt: new Date().toISOString(), depth: opts.depth || "standard", viewports: {}, errors: [] };
-  for (const name of names) {
+  const primary = names.includes("desktop") ? "desktop" : names[0];
+
+  const probeOne = async (name) => {
     try {
-      fingerprint.viewports[name] = await probeViewport(opts.browser, opts.url, name, { timeoutMs: 45000, ...opts });
+      fingerprint.viewports[name] = await probeViewport(opts.browser, opts.url, name, {
+        timeoutMs: 45000, ...opts, vpSpec: resolveViewportSpec(name), primaryViewport: primary
+      });
     } catch (err) {
       fingerprint.errors.push({ viewport: name, message: err.message });
     }
+  };
+
+  // 1) Viewport primario primero: de él se descubren los breakpoints reales.
+  await probeOne(primary);
+
+  // 2) Fase B: medir en los breakpoints del CSS que no cubren los anchos fijos.
+  const extras = [];
+  if (opts.discoverBreakpoints && fingerprint.viewports[primary]) {
+    try {
+      const bp = fingerprint.viewports[primary].breakpoints || {};
+      const found = extractBreakpointWidths([...(bp.media || []), ...(bp.containers || [])]);
+      const existingWidths = names.map((n) => resolveViewportSpec(n)?.width).filter(Boolean);
+      for (const w of planBreakpointViewports(found, existingWidths, { max: opts.maxBreakpointViewports ?? 2 })) {
+        const n = breakpointViewportName(w);
+        if (!names.includes(n) && !extras.includes(n)) extras.push(n);
+      }
+      if (extras.length) fingerprint.discoveredBreakpoints = extras.map(parseBreakpointViewportName);
+    } catch { /* el descubrimiento es best-effort */ }
   }
+
+  // 3) Resto de viewports pedidos + extras descubiertos.
+  for (const name of [...names.filter((n) => n !== primary), ...extras]) await probeOne(name);
+
+  // 4) Variantes (dark / reduced-motion) sobre la base de escritorio.
+  for (const variant of opts.variants || []) {
+    const name = variant === "dark" ? "desktop-dark" : variant === "reduced" ? "desktop-reduced" : variant;
+    if (resolveViewportSpec(name) && !fingerprint.viewports[name] && fingerprint.viewports.desktop) await probeOne(name);
+  }
+
+  // 5) Fase A: segunda medición del primario para el noise floor.
+  if ((opts.repeat || 1) >= 2 && fingerprint.viewports[primary]) {
+    try {
+      const second = await probeViewport(opts.browser, opts.url, primary, {
+        timeoutMs: 45000, ...opts, vpSpec: resolveViewportSpec(primary), primaryViewport: primary
+      });
+      fingerprint.noiseFloor = summarizeRepeatability(fingerprint.viewports[primary], second);
+      fingerprint.repeatability = fingerprint.noiseFloor.score;
+    } catch { /* sin noise floor si la repetición falla */ }
+  }
+
+  // Red/WASM del primario quedan también a nivel de huella (el kit los lee).
+  if (fingerprint.viewports[primary]?.network) fingerprint.network = fingerprint.viewports[primary].network;
+  if (fingerprint.viewports[primary]?.wasmModules) fingerprint.wasmModules = fingerprint.viewports[primary].wasmModules;
   if (!Object.keys(fingerprint.viewports).length) {
     throw new Error(fingerprint.errors[0]?.message || "No se pudo medir el sitio.");
   }
   // Avisos de medición: sirven para que el kit explique por qué una referencia
   // tiene pocas secciones o por qué una pantalla de carga tuvo que ocultarse.
   const warnings = [];
-  for (const [name, vp] of Object.entries(fingerprint.viewports)) {
+  for (const [name, vp] of Object.entries(fingerprint.viewports).filter(([n]) => names.includes(n))) {
     const count = vp.sections?.length || 0;
     if (count < 3) warnings.push({ viewport: name, message: `Solo se detectaron ${count} sección(es). Revisa que el contenido no esté dentro de un contenedor fijo o cargado por JS.` });
     if (vp.loading?.forced) warnings.push({ viewport: name, message: `Se ocultó una pantalla de carga que no terminaba (${vp.loading.forced} elemento(s)); las capturas muestran el contenido real.` });
