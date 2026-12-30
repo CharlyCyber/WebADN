@@ -764,6 +764,29 @@ export function probeLib() {
       fluidScale.note = `Se detectaron ${fluidScale.rules.length} regla(s) de font-size fluido. Repite exactamente estos clamp()/vw y los breakpoints de @media para heredar el comportamiento responsive del original.`;
     }
 
+    // Fase B — Breakpoints reales del sitio: condiciones @media/@container
+    // tal como están escritas, para medir exactamente donde cambia el layout
+    // (la sonda también mide en anchos fijos; estos dicen dónde mirar).
+    const bpInfo = { media: [], containers: [] };
+    try {
+      const walkBp = (rs) => {
+        for (const r of rs || []) {
+          if (r instanceof CSSMediaRule) {
+            const cond = (r.conditionText || r.media?.mediaText || "").trim();
+            if (cond && bpInfo.media.length < 40 && !bpInfo.media.includes(cond)) bpInfo.media.push(cond.slice(0, 160));
+            walkBp(r.cssRules);
+          } else if (window.CSSContainerRule && r instanceof CSSContainerRule) {
+            const cond = (r.conditionText || "").trim();
+            if (cond && bpInfo.containers.length < 20 && !bpInfo.containers.includes(cond)) bpInfo.containers.push(cond.slice(0, 160));
+          }
+        }
+      };
+      for (const sheet of document.styleSheets) {
+        let rules; try { rules = sheet.cssRules || sheet.rules; } catch { continue; }
+        if (rules) walkBp(rules);
+      }
+    } catch {}
+
     const libs = {
       gsap: !!window.gsap, scrollTrigger: !!window.ScrollTrigger, lenis: !!(window.lenis || window.Lenis || html.classList.contains("lenis") || document.querySelector(".lenis")),
       locomotive: !!(window.LocomotiveScroll || document.querySelector("[data-scroll-container]")), scrollSmoother: !!window.ScrollSmoother,
@@ -780,6 +803,7 @@ export function probeLib() {
       motionTokens: Object.entries(transitions).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => { const [d, e] = k.split("|"); return { duration: +d, easing: e, count: n }; }),
       cssAnimations: Object.values(cssAnims).sort((a, b) => b.count - a.count).slice(0, 20),
       runningAnimations: anims,
+      breakpoints: bpInfo,
       totalChars,
     };
   };

@@ -13,6 +13,15 @@ export async function probeInteractionContract(page) {
     const vw = innerWidth;
     const components = [];
     const push = (c) => { if (c) components.push(c); };
+    // Dentro del callback: Playwright serializa esta función tal cual, así que
+    // todo helper que use debe estar definido aquí dentro (el buildSel de
+    // fuera no existía en el navegador y vaciaba el contrato en silencio).
+    const buildSel = (el) => {
+      if (el.id) return "#" + CSS.escape(el.id);
+      const cls = [...el.classList].filter((c) => c.length > 2).slice(0, 2);
+      if (cls.length) return el.tagName.toLowerCase() + cls.map((c) => "." + CSS.escape(c)).join("");
+      return el.tagName.toLowerCase();
+    };
 
     // --- Menú móvil / drawer / hamburger ---
     const hamburger = [...document.querySelectorAll("button, [role=button], a")].find((b) => {
@@ -145,12 +154,146 @@ export async function probeInteractionContract(page) {
     };
   }).catch(() => ({ components: [], summary: { total: 0, byType: {} } }));
 
-  return contract;
-}
+  // --- Sondas profundas Node-side (Fase C): requieren eventos confiables de
+  // Playwright (ratón/teclado reales), imposibles desde el evaluate anterior.
+  const deep = [];
+  const selectorOf = async (locator) => {
+    try {
+      return await locator.evaluate((el) => {
+        if (el.id) return "#" + CSS.escape(el.id);
+        const cls = [...el.classList].filter((c) => c.length > 2).slice(0, 2);
+        return el.tagName.toLowerCase() + (cls.length ? cls.map((c) => "." + CSS.escape(c)).join("") : "");
+      });
+    } catch { return null; }
+  };
+  const snapOf = async (locator) => {
+    try {
+      return await locator.evaluate((el) => ({
+        expanded: el.getAttribute("aria-expanded"),
+        selected: el.getAttribute("aria-selected"),
+        className: String(el.className || "").slice(0, 160),
+        text: (el.innerText || "").trim().slice(0, 120)
+      }));
+    } catch { return null; }
+  };
 
-function buildSel(el) {
-  if (el.id) return "#" + CSS.escape(el.id);
-  const cls = [...el.classList].filter((c) => c.length > 2).slice(0, 2);
-  if (cls.length) return el.tagName.toLowerCase() + cls.map((c) => "." + CSS.escape(c)).join("");
-  return el.tagName.toLowerCase();
+  // Sliders: arrastrar el thumb de verdad y comprobar que el valor cambia.
+  try {
+    const ranges = page.locator('input[type="range"]');
+    const count = Math.min(await ranges.count().catch(() => 0), 3);
+    for (let i = 0; i < count; i++) {
+      const loc = ranges.nth(i);
+      if (!(await loc.isVisible().catch(() => false))) continue;
+      const bb = await loc.boundingBox().catch(() => null);
+      if (!bb) continue;
+      const before = await loc.inputValue().catch(() => null);
+      await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(bb.x + bb.width * 0.85, bb.y + bb.height / 2, { steps: 6 });
+      await page.mouse.up();
+      const after = await loc.inputValue().catch(() => null);
+      const sel = await selectorOf(loc);
+      if (!sel) continue;
+      deep.push({
+        type: "range-slider", selector: sel,
+        min: await loc.getAttribute("min").catch(() => null),
+        max: await loc.getAttribute("max").catch(() => null),
+        step: await loc.getAttribute("step").catch(() => null),
+        observation: { status: before !== after ? "observed-change" : "no-change-observed", trigger: "drag", before: { value: before }, after: { value: after } },
+        evidence: "actively-observed-deep",
+        note: "Al arrastrar el thumb, el valor cambia dentro de min/max. Replica el rango y el paso medidos."
+      });
+    }
+  } catch { /* sonda profunda acotada: nunca rompe el contrato */ }
+
+  // Arrastrar elementos draggable y medir el desplazamiento real.
+  try {
+    const drags = page.locator('[draggable="true"], [data-draggable]');
+    const count = Math.min(await drags.count().catch(() => 0), 2);
+    for (let i = 0; i < count; i++) {
+      const loc = drags.nth(i);
+      if (!(await loc.isVisible().catch(() => false))) continue;
+      const bb = await loc.boundingBox().catch(() => null);
+      if (!bb) continue;
+      const rect = () => loc.evaluate((el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y) }; }).catch(() => null);
+      const before = await rect();
+      await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(bb.x + bb.width / 2 + 70, bb.y + bb.height / 2 + 36, { steps: 8 });
+      await page.mouse.up();
+      const after = await rect();
+      const sel = await selectorOf(loc);
+      if (!sel || !before || !after) continue;
+      const moved = Math.abs(after.x - before.x) + Math.abs(after.y - before.y);
+      deep.push({
+        type: "draggable", selector: sel,
+        observation: { status: moved > 4 ? "observed-change" : "no-change-observed", trigger: "drag", before, after },
+        evidence: "actively-observed-deep",
+        note: "Elemento arrastrable: al soltarlo debe quedarse donde se dejó (o volver, según el comportamiento observado)."
+      });
+    }
+  } catch { /* idem */ }
+
+  // Activación por teclado (Enter) sobre botones/controles, con restauración.
+  try {
+    const keys = page.locator('button:not([type="submit"]), [role="button"], a[href^="#"]');
+    const total = await keys.count().catch(() => 0);
+    let recorded = 0;
+    for (let i = 0; i < Math.min(total, 8) && recorded < 3; i++) {
+      const loc = keys.nth(i);
+      if (!(await loc.isVisible().catch(() => false))) continue;
+      await loc.focus().catch(() => {});
+      const before = await snapOf(loc);
+      if (!before) continue;
+      await page.keyboard.press("Enter").catch(() => {});
+      await page.waitForTimeout(120).catch(() => {});
+      const after = await snapOf(loc);
+      if (!after) continue;
+      const changed = JSON.stringify(before) !== JSON.stringify(after);
+      if (changed && (before.expanded === "true" || before.expanded === "false")) {
+        await page.keyboard.press("Enter").catch(() => {}); // restaurar toggle
+      }
+      const sel = await selectorOf(loc);
+      if (!sel) continue;
+      recorded++;
+      deep.push({
+        type: "keyboard-activation", selector: sel,
+        observation: { status: changed ? "observed-change" : "no-change-observed", trigger: "Enter", before, after },
+        evidence: "actively-observed-deep",
+        note: "El control responde a Enter tras recibir foco. Debe ser operable por teclado igual que por ratón."
+      });
+    }
+  } catch { /* idem */ }
+
+  // Estilos de foco en los primeros controles visibles.
+  try {
+    const focusables = page.locator("a[href], button, input, select, textarea, [tabindex]");
+    const total = await focusables.count().catch(() => 0);
+    const examples = [];
+    for (let i = 0; i < Math.min(total, 10) && examples.length < 3; i++) {
+      const loc = focusables.nth(i);
+      if (!(await loc.isVisible().catch(() => false))) continue;
+      await loc.focus().catch(() => {});
+      const styles = await loc.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return { outline: `${cs.outlineStyle} ${cs.outlineWidth}`, boxShadow: cs.boxShadow, borderColor: cs.borderColor, backgroundColor: cs.backgroundColor };
+      }).catch(() => null);
+      const sel = await selectorOf(loc);
+      if (styles && sel) examples.push({ selector: sel, styles });
+    }
+    if (examples.length) {
+      deep.push({
+        type: "focus-style", selector: "a[href], button, input, select, textarea, [tabindex]",
+        examples, evidence: "actively-observed-deep",
+        note: "Así luce el foco en los primeros controles (outline/sombra/borde al enfocar). Replica un foco visible equivalente."
+      });
+    }
+  } catch { /* idem */ }
+
+  contract.components.push(...deep);
+  contract.summary = {
+    total: contract.components.length,
+    byType: contract.components.reduce((acc, c) => { acc[c.type] = (acc[c.type] || 0) + 1; return acc; }, {})
+  };
+  return contract;
 }

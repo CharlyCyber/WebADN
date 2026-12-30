@@ -4,6 +4,7 @@ import { mkdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { captureFingerprint, loadFingerprint } from "./modules/siteProbe.js";
 import { compareFingerprints, renderReportMarkdown } from "./modules/fingerprintCompare.js";
+import { buildRepairMarkdown, groupRepairIssues } from "./modules/repairPlan.js";
 import { KIT_DIR } from "./modules/buildKit.js";
 import { RUNS_DIR } from "./support/artifacts.js";
 import { launchBrowser } from "./support/launchBrowser.js";
@@ -31,7 +32,7 @@ export async function resolveReference(ref) {
 }
 
 /**
- * @param {{ref:string, buildUrl:string, outDir?:string, depth?:string, ignore?:string[], viewports?:string[], browser?:any, onProgress?:Function}} opts
+ * @param {{ref:string, buildUrl:string, outDir?:string, depth?:string, ignore?:string[], viewports?:string[], browser?:any, onProgress?:Function, discoverBreakpoints?:boolean, variants?:string[], repeat?:number, freezeSeed?:number|null, maxBreakpointViewports?:number}} opts
  */
 export async function runCompare(opts) {
   if (!opts.buildUrl || !isUrl(opts.buildUrl)) throw new Error("Falta la URL del build (http://… o https://…).");
@@ -45,10 +46,18 @@ export async function runCompare(opts) {
   const ownBrowser = !opts.browser;
   const browser = opts.browser || (await launchBrowser());
   try {
+    // Opciones de calibración (Fases A–C) que se propagan a ambas sondas.
+    const probeOpts = {
+      discoverBreakpoints: opts.discoverBreakpoints,
+      variants: opts.variants,
+      repeat: opts.repeat,
+      freezeSeed: opts.freezeSeed,
+      maxBreakpointViewports: opts.maxBreakpointViewports,
+    };
     let reference;
     if (source.kind === "url") {
       opts.onProgress?.({ step: "probe-reference", message: "Midiendo la referencia..." });
-      reference = await captureFingerprint({ url: source.url, browser, shotsDir, prefix: "ref-", depth: opts.depth, viewports: opts.viewports, onProgress: opts.onProgress });
+      reference = await captureFingerprint({ url: source.url, browser, shotsDir, prefix: "ref-", depth: opts.depth, viewports: opts.viewports, onProgress: opts.onProgress, ...probeOpts });
       await writeFile(join(outDir, "reference.fingerprint.json"), JSON.stringify(reference));
     } else {
       reference = await loadFingerprint(source.path);
@@ -56,17 +65,25 @@ export async function runCompare(opts) {
     opts.onProgress?.({ step: "probe-build", message: "Midiendo tu build..." });
     const build = await captureFingerprint({
       url: opts.buildUrl, browser, shotsDir, prefix: buildPrefix, depth: opts.depth || reference.depth,
-      viewports: opts.viewports || Object.keys(reference.viewports), onProgress: opts.onProgress,
+      viewports: opts.viewports || Object.keys(reference.viewports), onProgress: opts.onProgress, ...probeOpts,
     });
     opts.onProgress?.({ step: "compare", message: "Comparando..." });
     const report = compareFingerprints(reference, build, { ignore: opts.ignore || [] });
+    // Fase C: plan de reparación por sección/viewport (misma salida que lee
+    // el loop de verificación) + REPAIR.md listo para el agente constructor.
+    report.repair = { groups: groupRepairIssues(report.issues) };
+    if (reference.noiseFloor || build.noiseFloor) {
+      report.noiseFloor = reference.noiseFloor || build.noiseFloor;
+    }
     const markdown = renderReportMarkdown(report);
+    const repairMarkdown = buildRepairMarkdown(report);
     await Promise.all([
       writeFile(join(outDir, "report.json"), JSON.stringify(report, null, 1)),
       writeFile(join(outDir, "REPORT.md"), markdown),
+      writeFile(join(outDir, "REPAIR.md"), repairMarkdown),
       writeFile(join(outDir, "build.fingerprint.json"), JSON.stringify(build)),
     ]);
-    return { report, markdown, outDir, shotsDir };
+    return { report, markdown, repairMarkdown, outDir, shotsDir };
   } finally {
     if (ownBrowser) await browser.close().catch(() => {});
   }

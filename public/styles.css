@@ -363,7 +363,7 @@ h1 { text-shadow: 0 1px 0 #c9ced6, 0 2px 0 #9aa1ac, 0 3px 0 #6f7682, 0 14px 22px
   position: absolute; left: 0; right: 0; top: calc(var(--i) * (var(--h) - 12px) / (var(--n) - 1)); height: 12px;
   display: flex; align-items: center; justify-content: space-between;
   transform-style: preserve-3d;
-  animation: helix-spin var(--dur) linear infinite;
+  animation: helix-assemble var(--dur) linear infinite;
   animation-delay: calc(var(--i) * var(--dur) / var(--n) * -1.6);
 }
 .rung b { flex: 1; height: 2px; margin: 0 -1px; background: linear-gradient(90deg, rgba(168, 240, 28, 0.9), rgba(255, 255, 255, 0.25) 50%, rgba(255, 255, 255, 0.9)); }
@@ -374,8 +374,25 @@ h1 { text-shadow: 0 1px 0 #c9ced6, 0 2px 0 #9aa1ac, 0 3px 0 #6f7682, 0 14px 22px
   box-shadow: 0 0 10px rgba(168, 240, 28, 0.55);
 }
 .rung i:last-child { background: radial-gradient(circle at 32% 28%, #fff, #dfe4ea 45%, #8d95a1 100%); box-shadow: 0 0 8px rgba(255, 255, 255, 0.35); }
-@keyframes helix-spin { to { transform: rotateY(360deg); } }
-@keyframes helix-face { to { transform: rotateY(-360deg); } }
+/* La hélice gira y, a la vez, cada peldaño se recoge hacia el eje
+   (desintegrado, scaleX bajo) y se despliega (integrado, scaleX 1) dos
+   veces por vuelta; el retardo por peldaño convierte el pulso en una onda
+   que viaja de arriba abajo sin parar. Las bolas contrarrotan y crecen
+   justo cuando su peldaño está desplegado. */
+@keyframes helix-assemble {
+  0%   { transform: rotateY(0deg)   scaleX(0.22); opacity: 0.55; }
+  25%  { transform: rotateY(90deg)  scaleX(1);    opacity: 1; }
+  50%  { transform: rotateY(180deg) scaleX(0.22); opacity: 0.55; }
+  75%  { transform: rotateY(270deg) scaleX(1);    opacity: 1; }
+  100% { transform: rotateY(360deg) scaleX(0.22); opacity: 0.55; }
+}
+@keyframes helix-face {
+  0%   { transform: rotateY(0deg)    scale(1); }
+  25%  { transform: rotateY(-90deg)  scale(1.35); }
+  50%  { transform: rotateY(-180deg) scale(1); }
+  75%  { transform: rotateY(-270deg) scale(1.35); }
+  100% { transform: rotateY(-360deg) scale(1); }
+}
 .is-working .helix { --dur: 2.4s; }
 
 @media (min-width: 761px) { .helix { --h: 170px; --w: 90px; } .hero { min-height: 150px; } }
@@ -530,4 +547,44 @@ h1 { color: var(--ink); text-shadow: none; }
 .drop.is-error { border-color: var(--bad); }
 @media (max-width: 760px) {
   .app { width: min(100% - 16px, 1120px); margin-top: 10px; border-radius: 22px; }
+}
+
+/* ============================================================
+   Escritorio: pantalla completa sin scroll de página.
+   El panel ocupa el alto del viewport (100dvh) y las vistas se
+   reparten el espacio interior; solo desborda con scroll interno
+   una lista en pantallas muy bajas. En móvil no aplica nada.
+   ============================================================ */
+@media (min-width: 761px) {
+  html, body { height: 100%; }
+  body { overflow: hidden; }
+  .app {
+    height: calc(100dvh - 36px);
+    margin: 18px auto;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .topbar { flex: none; margin-bottom: 14px; }
+  .view.is-active { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  /* barras de scroll internas, finas y discretas */
+  #view-extract .form-card, #recentList, #kitBody, #measureBody {
+    scrollbar-width: thin; scrollbar-color: #c6beb2 transparent;
+  }
+  /* Extraer: hero compacto, formulario sin empujar, recientes ocupan el resto */
+  #view-extract .hero { flex: none; min-height: 116px; margin-bottom: 10px; max-width: 760px; }
+  #view-extract .helix { --h: 122px; --w: 72px; }
+  #view-extract .form-card { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+  #recentSheet { flex: 1; min-height: 0; margin-bottom: 0; }
+  #recentSheet:not([hidden]) { display: flex; flex-direction: column; }
+  #recentList { flex: 1; min-height: 0; overflow-y: auto; align-content: start; }
+  /* Kit: el cuerpo entero (stats + secciones + prompt) scrollea dentro */
+  #view-kit .title-row { flex: none; margin-bottom: 12px; }
+  #kitBody { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
+  #kitBody pre { max-height: 44vh; }
+  .sheet .split { min-height: 0; }
+  /* Medir: formulario y/o informe scrollean dentro del panel */
+  #view-measure > h1, #view-measure > .empty { flex: none; }
+  #measureBody { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
+  #report .issues { overflow-y: auto; max-height: 42vh; scrollbar-width: thin; scrollbar-color: #d8d2c8 transparent; }
+  #report .pairs .more { margin-top: 12px; }
 }

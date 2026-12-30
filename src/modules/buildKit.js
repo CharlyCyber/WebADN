@@ -5,11 +5,13 @@
 //   verification.json → entorno de verificación (objetivos/checks legibles por máquina)
 //   screenshots/      → capturas por sección (escritorio y móvil)
 //   extras/brief.md   → brief largo heredado (CSS, keyframes, assets)
+//   tests/interaction-contract.spec.js → test Playwright generado del contrato medido
 
 import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createZip } from "../support/zip.js";
 import { buildVerificationEnv, verificationEnvLines } from "./verificationEnv.js";
+import { generateInteractionContractTest } from "./contractTestCodegen.js";
 
 export const KIT_DIR = "kit";
 export const REF_SHOT_PREFIX = "ref-";
@@ -372,6 +374,11 @@ export async function writeKit({ runPath, fingerprint, niche, url, clientBrief =
   });
   const prompt = composeKitPrompt({ fingerprint, niche, url, clientBrief, hasLocalAssets, verificationEnv });
   const spec = toSpec(fingerprint, { niche, generator: "WebADN" });
+  // Test ejecutable de Playwright derivado del contrato de interacciones
+  // medido (Fase C): viaja en kit/tests/ para que el build se autoverifique.
+  const contractComponents = fingerprint.viewports?.desktop?.interactionContract?.components || [];
+  const contractTest = contractComponents.length ? generateInteractionContractTest(contractComponents) : null;
+  const contractTestPath = contractTest ? join(kitPath, "tests", "interaction-contract.spec.js") : null;
   // Los extras REA (red/WASM) viajan en verification.json, no en spec.json:
   // spec.json sigue siendo solo la huella medida por la sonda de compare.
   await Promise.all([
@@ -380,6 +387,7 @@ export async function writeKit({ runPath, fingerprint, niche, url, clientBrief =
     writeFile(join(kitPath, "fingerprint.json"), JSON.stringify(fingerprint)),
     writeFile(join(kitPath, "verification.json"), JSON.stringify(verificationEnv, null, 1)),
     legacyBrief ? mkdir(join(kitPath, "extras"), { recursive: true }).then(() => writeFile(join(kitPath, "extras", "brief.md"), legacyBrief)) : null,
+    contractTest ? mkdir(join(kitPath, "tests"), { recursive: true }).then(() => writeFile(contractTestPath, contractTest)) : null,
   ]);
   // El kit es autocontenido: copia las capturas de referencia junto al prompt.
   try {
@@ -390,7 +398,7 @@ export async function writeKit({ runPath, fingerprint, niche, url, clientBrief =
       await Promise.all(shots.map((f) => copyFile(join(src, f), join(kitPath, "screenshots", f))));
     }
   } catch { /* sin capturas */ }
-  return { kitPath, prompt, promptPath: join(kitPath, "PROMPT.md"), verificationEnv, verificationPath: join(kitPath, "verification.json") };
+  return { kitPath, prompt, promptPath: join(kitPath, "PROMPT.md"), verificationEnv, verificationPath: join(kitPath, "verification.json"), contractTestPath };
 }
 
 /** Genera el .zip del kit al vuelo (incluye las capturas de referencia del run). */
