@@ -19,10 +19,7 @@ await ensureDependencies();
 loadLocalEnv();
 
 const PORT = Number(process.env.PORT || 4173);
-// Una extracción pesada de cada vez por defecto: dos Chromiums midiendo
-// a la vez saturan una laptop. En despliegues con CPU de sobra, sube
-// MAX_CONCURRENT en el entorno.
-const MAX_CONCURRENT = Math.max(1, Number(process.env.MAX_CONCURRENT || 1));
+const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT || 2);
 const MAX_QUEUE = Number(process.env.MAX_QUEUE || 10);
 const TRUST_PROXY = String(process.env.TRUST_PROXY || "false").toLowerCase() === "true";
 const AUTH_TOKEN = process.env.AUTH_TOKEN || "";

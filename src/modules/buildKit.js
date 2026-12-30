@@ -374,7 +374,7 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, 
     }
     if (d.canvasFrames?.length) {
       const frames = d.canvasFrames.map((f) => f.diffFromPrev === null || f.diffFromPrev === undefined ? f.file : `${f.file} (similitud con el anterior: ${f.diffFromPrev})`);
-      L.push(`- Secuencia temporal del canvas en \`screenshots/\` (frames cada ~900ms, con su similitud mutua): ${frames.join(", ")}. Estudia qué se mueve entre frames (agua, personaje, cámara, partículas) y reproduce ese movimiento idle; una similitud de 1 sería escena quieta.`);
+      L.push(`- Secuencia temporal del canvas en \`screenshots/\` (frames cada ~800ms, con su similitud mutua): ${frames.join(", ")}. Estudia qué se mueve entre frames (agua, personaje, cámara, partículas) y reproduce ese movimiento idle; una similitud de 1 sería escena quieta.`);
     }
     const endpoints = fingerprint.network?.endpoints || d.network?.endpoints || [];
     const worldAssets = endpoints.filter((e) => /\.(glb|gltf|fbx|obj|stl|png|jpe?g|webp|mp3|ogg|wav|m4a)([?#]|$)/i.test(e.endpoint || "")).slice(0, 15);
