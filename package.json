@@ -24,7 +24,7 @@
     "prompt-engineering",
     "cli"
   ],
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
     "pdfjs-dist": "4.10.38",
