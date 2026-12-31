@@ -11,7 +11,7 @@ import { waitForLoadingOverlays, hideLoadingOverlays } from "./loadingOverlay.js
 import { probeInteractionContract } from "./interactionContract.js";
 import { createNetworkRecorder } from "./networkCapture.js";
 import { inspectWasmUrls, glslShadersFromWasm } from "./wasmInspector.js";
-import { summarizeRepeatability } from "./noiseFloor.js";
+import { summarizeRepeatabilityMulti } from "./noiseFloor.js";
 import { extractBreakpointWidths, planBreakpointViewports, parseBreakpointViewportName, breakpointViewportName } from "./breakpoints.js";
 import { summarizeLoadingScreens } from "./loadingScreens.js";
 import { summarizeGlCapture } from "./glCapture.js";
@@ -32,7 +32,7 @@ export const PROBE_VIEWPORTS = {
 
 const DEPTHS = {
   fast: { dwell: 220, maxDwell: 650, maxStops: 16, hover: 6, shots: 10, intro: 2200 },
-  standard: { dwell: 420, maxDwell: 1800, maxStops: 48, hover: 12, shots: 16, intro: 4500 },
+  standard: { dwell: 520, maxDwell: 2400, maxStops: 64, hover: 16, shots: 24, intro: 4500 },
   surgical: { dwell: 600, maxDwell: 2800, maxStops: 70, hover: 18, shots: 24, intro: 7000 },
 };
 
@@ -385,7 +385,7 @@ async function probeViewport(browser, url, name, opts) {
     await hideLoadingOverlays(page).catch(() => {});
     await page.evaluate(probeLib);
 
-    await page.evaluate(() => { window.__WADN.findSections(); window.__WADN.pickCandidates(450); });
+    await page.evaluate(() => { window.__WADN.findSections(); window.__WADN.pickCandidates(700); });
     const metrics = await page.evaluate(() => window.__WADN.pageMetrics());
 
     // ---- pasada de movimiento ----
@@ -403,7 +403,7 @@ async function probeViewport(browser, url, name, opts) {
     await page.waitForTimeout(400);
     progress("Midiendo secciones, tipografía, color y efectos...");
     await page.evaluate(() => window.__WADN.findSections());
-    const tops = (await page.evaluate(() => window.__WADN.sectionTops())).slice(0, 40);
+    const tops = (await page.evaluate(() => window.__WADN.sectionTops())).slice(0, 60);
     const sections = [];
     if (opts.shotsDir) await mkdir(opts.shotsDir, { recursive: true });
     // Cada sección se describe y captura CON EL SCROLL EN ELLA: así los
@@ -531,6 +531,42 @@ async function probeViewport(browser, url, name, opts) {
       } catch { /* best-effort */ }
     }
 
+
+    // Vídeo: frames al inicio/mitad/final de cada <video> visible (seek),
+    // para que el constructor vea la progresión (color, movimiento, texto).
+    let videoFrames = [];
+    if (collectLoader && opts.shotsDir) {
+      try {
+        const videos = await page.evaluate(() => [...document.querySelectorAll("video")].slice(0, 3).map((v, i) => {
+          const r = v.getBoundingClientRect();
+          return {
+            i,
+            duration: Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null,
+            muted: !!v.muted,
+            visible: r.width > 80 && r.height > 60 && r.top < innerHeight && r.bottom > 0
+          };
+        })).catch(() => []);
+        for (const v of videos) {
+          if (!v.visible || !v.duration || v.duration < 2) continue;
+          const handle = await page.locator("video").nth(v.i).elementHandle().catch(() => null);
+          if (!handle) continue;
+          const frames = [];
+          for (const [tag, frac] of [["a", 0.05], ["b", 0.5], ["c", 0.9]]) {
+            const atSec = Math.round(v.duration * frac * 10) / 10;
+            try {
+              await handle.evaluate((el, t) => { try { el.currentTime = t; } catch {} }, atSec);
+              await page.waitForTimeout(450);
+              const file = `${opts.prefix || ""}${name}-video-${v.i + 1}-${tag}.png`;
+              await handle.screenshot({ path: join(opts.shotsDir, file), timeout: 8000 });
+              frames.push({ file, atSec });
+            } catch { /* seek/frame no disponible en este vídeo */ }
+          }
+          await handle.evaluate((el) => { try { el.currentTime = 0; } catch {} }).catch(() => {});
+          if (frames.length) videoFrames.push({ index: v.i, durationSec: v.duration, muted: v.muted, frames });
+        }
+      } catch { /* best-effort */ }
+    }
+
     return {
       viewport: { width: vp.width, height: vp.height },
       page: { ...metrics, sectionCount: sections.length, heightVh: Math.round((metrics.docHeight / vp.height) * 100) / 100 },
@@ -556,6 +592,7 @@ async function probeViewport(browser, url, name, opts) {
       loadingScreens,
       glCapture,
       canvasFrames,
+      videoFrames,
     };
   } finally {
     await context.close().catch(() => {});
@@ -619,14 +656,24 @@ export async function captureFingerprint(opts) {
     if (resolveViewportSpec(name) && !fingerprint.viewports[name] && fingerprint.viewports.desktop) await probeOne(name);
   }
 
-  // 5) Fase A: segunda medición del primario para el noise floor.
-  if ((opts.repeat || 1) >= 2 && fingerprint.viewports[primary]) {
+  // 5) Fase A+: repeticiones del primario para el noise floor. Con
+  // repeat=3 se para en cuanto dos mediciones coinciden (score ≥85):
+  // lo estable no gasta una tercera pasada.
+  const wantedRepeats = Math.max(1, Math.trunc(Number(opts.repeat) || 1));
+  if (wantedRepeats >= 2 && fingerprint.viewports[primary]) {
     try {
-      const second = await probeViewport(opts.browser, opts.url, primary, {
-        timeoutMs: 45000, ...opts, vpSpec: resolveViewportSpec(primary), primaryViewport: primary
-      });
-      fingerprint.noiseFloor = summarizeRepeatability(fingerprint.viewports[primary], second);
-      fingerprint.repeatability = fingerprint.noiseFloor.score;
+      const results = [fingerprint.viewports[primary]];
+      for (let k = 1; k < wantedRepeats; k++) {
+        const extra = await probeViewport(opts.browser, opts.url, primary, {
+          timeoutMs: 45000, ...opts, vpSpec: resolveViewportSpec(primary), primaryViewport: primary
+        });
+        results.push(extra);
+        if (summarizeRepeatabilityMulti(results)?.score >= 85) break;
+      }
+      if (results.length >= 2) {
+        fingerprint.noiseFloor = summarizeRepeatabilityMulti(results);
+        fingerprint.repeatability = fingerprint.noiseFloor.score;
+      }
     } catch { /* sin noise floor si la repetición falla */ }
   }
 
