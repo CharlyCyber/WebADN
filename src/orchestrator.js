@@ -277,6 +277,9 @@ async function runDesignAndCoverage(ctx, config) {
 
   let designLanguage, extractionCompletenessScore;
   try {
+    // La huella de sonda (si la tarea 'fingerprint' ya corrió) enriquece la
+    // completitud con repetibilidad/loader/WebGL/breakpoints medidos.
+    evidence.fingerprint = ctx.data.siteFingerprint || null;
     [designLanguage, extractionCompletenessScore] = await Promise.all([
       classifyDesignLanguage(evidence),
       computeExtractionCompletenessScore(evidence)
