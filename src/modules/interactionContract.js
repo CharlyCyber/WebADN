@@ -4,17 +4,11 @@
 // funcionalidad para que el agente replique la interactividad y la comparadora
 // pueda verificar que funciona.
 
-import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
-
 /**
  * @param {import('playwright').Page} page
- * @param {{shotsDir?:string, shotPrefix?:string, viewportName?:string}} [opts]
- *        Con shotsDir se capturan también screenshots antes/después de los
- *        estados observados (acordeón abierto/cerrado, tab activo).
  * @returns {Promise<{components: Array, summary: object}>}
  */
-export async function probeInteractionContract(page, opts = {}) {
+export async function probeInteractionContract(page) {
   const contract = await page.evaluate(() => {
     const vw = innerWidth;
     const components = [];
@@ -46,7 +40,7 @@ export async function probeInteractionContract(page, opts = {}) {
 
     // --- Accordeon / FAQ ---
     const accordions = [...document.querySelectorAll("[data-accordion], [data-collapse], .accordion, .faq")];
-    for (const acc of accordions.slice(0, 8)) {
+    for (const acc of accordions.slice(0, 4)) {
       const triggers = [...acc.querySelectorAll("button, [role=button], summary, h3, h4")].slice(0, 6);
       push({
         type: "accordion",
@@ -58,8 +52,8 @@ export async function probeInteractionContract(page, opts = {}) {
 
     // --- Tabs ---
     const tablists = [...document.querySelectorAll("[role=tablist], .tabs, [data-tabs]")];
-    for (const tl of tablists.slice(0, 5)) {
-      const tabs = [...tl.querySelectorAll("[role=tab], button, .tab")].slice(0, 12);
+    for (const tl of tablists.slice(0, 3)) {
+      const tabs = [...tl.querySelectorAll("[role=tab], button, .tab")].slice(0, 8);
       push({
         type: "tabs",
         selector: buildSel(tl),
@@ -70,7 +64,7 @@ export async function probeInteractionContract(page, opts = {}) {
 
     // --- Carrusel / slider ---
     const carousels = [...document.querySelectorAll(".swiper, .carousel, .slider, [data-carousel], [role=region][aria-roledescription=carousel]")];
-    for (const car of carousels.slice(0, 6)) {
+    for (const car of carousels.slice(0, 3)) {
       push({
         type: "carousel",
         selector: buildSel(car),
@@ -82,7 +76,7 @@ export async function probeInteractionContract(page, opts = {}) {
     const modals = [...document.querySelectorAll("[role=dialog], .modal, .dialog")].filter((m) => {
       const cs = getComputedStyle(m);
       return cs.display !== "none" && cs.visibility !== "hidden";
-    }).slice(0, 4);
+    }).slice(0, 2);
     for (const modal of modals) {
       push({
         type: "modal",
@@ -92,7 +86,7 @@ export async function probeInteractionContract(page, opts = {}) {
     }
 
     // --- Formularios ---
-    const forms = [...document.querySelectorAll("form")].slice(0, 8);
+    const forms = [...document.querySelectorAll("form")].slice(0, 4);
     for (const form of forms) {
       const fields = [...form.querySelectorAll("input, textarea, select")].map((f) => ({
         tag: f.tagName.toLowerCase(),
@@ -105,14 +99,14 @@ export async function probeInteractionContract(page, opts = {}) {
         type: "form",
         selector: buildSel(form),
         fieldCount: fields.length,
-        fields: fields.slice(0, 16),
+        fields: fields.slice(0, 10),
         submit: submit ? (submit.innerText || submit.value || "Submit").trim().slice(0, 40) : null,
         note: "Formulario con validación y estado de envío. Mantener los estados (foco, error, enviado)."
       });
     }
 
     // --- Navegación ancla ---
-    const anchorLinks = [...document.querySelectorAll("a[href^='#']")].slice(0, 24);
+    const anchorLinks = [...document.querySelectorAll("a[href^='#']")].slice(0, 12);
     if (anchorLinks.length) {
       push({
         type: "anchor-nav",
@@ -301,83 +295,5 @@ export async function probeInteractionContract(page, opts = {}) {
     total: contract.components.length,
     byType: contract.components.reduce((acc, c) => { acc[c.type] = (acc[c.type] || 0) + 1; return acc; }, {})
   };
-
-  // Capturas de estado (antes/después) de acordeones y tabs con cambio
-  // observado: el constructor calca ambos estados desde screenshots/ en
-  // vez de imaginarlos. Todo con restauración del estado encontrado.
-  if (opts.shotsDir) {
-    const shot = async (locator, kind, type, n) => {
-      try {
-        await mkdir(opts.shotsDir, { recursive: true });
-        const file = `${opts.shotPrefix || ""}${opts.viewportName || "desktop"}-contract-${type}-${n}-${kind}.png`;
-        await locator.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
-        await locator.screenshot({ path: join(opts.shotsDir, file), timeout: 8000 });
-        return file;
-      } catch { return null; }
-    };
-    let estadoN = 0;
-    for (const c of contract.components) {
-      const esMenu = c.type === "mobile-menu";
-      if (!esMenu && c.type !== "accordion" && c.type !== "tabs") continue;
-      if (!esMenu && c.observation?.status !== "observed-change") continue;
-      try {
-        estadoN++;
-        const root = page.locator(c.selector).first();
-        const trigger = root.locator('button, [role="button"], summary, [role="tab"]').first();
-        const shots = {};
-        if (esMenu) {
-          // Menú móvil: captura de viewport (el drawer abierto no es el botón).
-          const shotViewport = async (kind) => {
-            try {
-              await mkdir(opts.shotsDir, { recursive: true });
-              const file = `${opts.shotPrefix || ""}${opts.viewportName || "desktop"}-contract-menu-${estadoN}-${kind}.png`;
-              await page.screenshot({ path: join(opts.shotsDir, file), timeout: 8000 });
-              return file;
-            } catch { return null; }
-          };
-          shots.before = await shotViewport("before");
-          await trigger.click({ timeout: 3000 }).catch(() => {});
-          await page.waitForTimeout(500);
-          shots.after = await shotViewport("after");
-          await trigger.click({ timeout: 3000 }).catch(() => {});
-          await page.waitForTimeout(300);
-        } else if (c.type === "accordion") {
-          if (c.observation?.after?.trigger?.expanded === "true") {
-            // Está abierto tras la sonda: cerrar (antes) y reabrir (después).
-            await trigger.click({ timeout: 3000 }).catch(() => {});
-            await page.waitForTimeout(350);
-            shots.before = await shot(root, "before", "accordion", estadoN);
-            await trigger.click({ timeout: 3000 }).catch(() => {});
-            await page.waitForTimeout(450);
-            shots.after = await shot(root, "after", "accordion", estadoN);
-          } else {
-            shots.before = await shot(root, "before", "accordion", estadoN);
-            await trigger.click({ timeout: 3000 }).catch(() => {});
-            await page.waitForTimeout(450);
-            shots.after = await shot(root, "after", "accordion", estadoN);
-            await trigger.click({ timeout: 3000 }).catch(() => {});
-            await page.waitForTimeout(300);
-          }
-        } else {
-          shots.after = await shot(root, "after", "tabs", estadoN);
-          await trigger.click({ timeout: 3000 }).catch(() => {});
-          await page.waitForTimeout(400);
-          shots.before = await shot(root, "before", "tabs", estadoN);
-          const wanted = String(c.observation?.after?.trigger || "").trim();
-          if (wanted) {
-            const tabs = root.locator('button, [role="button"], [role="tab"]');
-            const total = await tabs.count().catch(() => 0);
-            for (let k = 0; k < total; k++) {
-              const t = ((await tabs.nth(k).innerText().catch(() => "")) || "").trim();
-              if (t && t.slice(0, 60) === wanted) { await tabs.nth(k).click({ timeout: 3000 }).catch(() => {}); break; }
-            }
-            await page.waitForTimeout(300);
-          }
-        }
-        if (shots.before || shots.after) c.shots = shots;
-      } catch { /* sin capturas de estado para este componente */ }
-    }
-  }
-
   return contract;
 }

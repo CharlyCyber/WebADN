@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { buildSecurityHeaders, weakEtag, etagMatches } from "./support/httpHeaders.js";
-import { appendFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join, normalize, relative as pathRelative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runQuickKit, loadRun } from "./quickKit.js";
@@ -32,24 +32,6 @@ const flag = (name, fallback) => (process.env[name] === undefined ? fallback : S
 const ALLOW_LOCAL_BUILDS = flag("ALLOW_LOCAL_BUILDS", IS_LOCAL_ONLY);
 const ALLOW_EMBED = flag("ALLOW_EMBED", false);
 const DEFAULT_PRESET = ["fast", "standard", "surgical"].includes(process.env.DEFAULT_PRESET) ? process.env.DEFAULT_PRESET : "standard";
-// Determinismo por defecto: misma semilla de Math.random en cada medición
-// para que la repetibilidad y el compare sean estables entre pasadas.
-// WEBADN_FREEZE_SEED=off lo desactiva; un número fija otra semilla.
-const freezeSeedDefault = () => {
-  const v = process.env.WEBADN_FREEZE_SEED;
-  if (v === undefined) return 12345;
-  if (v === "" || v.toLowerCase() === "off") return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : 12345;
-};
-// Historial de convergencia de Medir: última puntuación por (referencia, build).
-const COMPARE_HISTORY_FILE = join(RUNS_DIR, "compare-history.jsonl");
-async function readCompareHistory() {
-  try {
-    const text = await readFile(COMPARE_HISTORY_FILE, "utf8");
-    return text.split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-  } catch { return []; }
-}
 
 // En un hosting público sin contraseña cualquiera con la URL podría lanzar navegadores
 // en tu servidor: mejor no arrancar que arrancar abierto.
@@ -376,7 +358,6 @@ async function handleExtract(request, response) {
       notes: typeof body.notes === "string" ? body.notes.slice(0, 4000) : "",
       force: body.force === true,
       ignoreRobots: body.ignoreRobots === true,
-      freezeSeed: freezeSeedDefault(),
       timeoutMs: 60000,
       onProgress
     }));
@@ -496,26 +477,10 @@ async function handleCompare(request, response) {
   const heartbeat = setInterval(() => { try { response.write(`: keep-alive ${Date.now()}\n\n`); } catch { /* idem */ } }, 10_000);
   heartbeat.unref?.();
   try {
-    const refPath = join(RUNS_DIR, body.run);
-    const history = await readCompareHistory();
-    const prevRecord = [...history].reverse().find((h) => h.ref === refPath && h.build === buildUrl);
-    // Calidad máxima en Medir: repetibilidad del primario (hasta 3 pasadas,
-    // parando si coinciden), breakpoints reales del CSS descubiertos y
-    // variantes dark/reduced-motion. Lento, pero fiel.
     const { report, markdown } = await extractionSemaphore.run(() => runCompare({
-      ref: refPath, buildUrl, ignore,
-      repeat: 3, discoverBreakpoints: true, variants: ["dark", "reduced"],
-      freezeSeed: freezeSeedDefault(),
-      onProgress: (info) => send("progress", info)
+      ref: join(RUNS_DIR, body.run), buildUrl, ignore, onProgress: (info) => send("progress", info)
     }));
-    if (prevRecord) { report.previousScore = prevRecord.score; report.previousAt = prevRecord.at; }
-    await appendFile(COMPARE_HISTORY_FILE, JSON.stringify({ at: new Date().toISOString(), ref: refPath, build: buildUrl, score: report.score }) + "\n").catch(() => {});
-    let markdownOut = markdown;
-    if (prevRecord) {
-      const delta = report.score - prevRecord.score;
-      markdownOut = markdown.replace(/(- Objetivo:.*\n)/, `$1- Anterior: ${prevRecord.score}/100 (${prevRecord.at}) → ahora ${report.score}/100 (${delta >= 0 ? "+" : ""}${delta})\n`);
-    }
-    send("result", { run: body.run, report, markdown: markdownOut });
+    send("result", { run: body.run, report, markdown });
   } catch (error) {
     send("error", { message: error.message });
   } finally {
