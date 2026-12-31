@@ -449,7 +449,6 @@ function renderReport() {
           <strong>${esc(report.verdict || "")}</strong>
           <span>Objetivo ${esc(report.target ?? 85)}${vps.length ? " · " + vps.map(([n, v]) => `${esc(vpName(n))} ${Math.round(v.score)}`).join(" · ") : ""}</span>
           ${report.ignored?.length ? `<span>Sin puntuar: ${esc(report.ignored.map((x) => dimensionLabels[x] || x).join(", "))}</span>` : ""}
-          ${typeof report.previousScore === "number" ? `<span>Convergencia: ${Math.round(report.previousScore)}/100 → ${Math.round(report.score)}/100 (${report.score >= report.previousScore ? "+" : ""}${Math.round(report.score - report.previousScore)})</span>` : ""}
         </div>
       </div>
       <ul class="dims">${dims}</ul>

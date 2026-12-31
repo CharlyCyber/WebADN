@@ -335,7 +335,7 @@ export function probeLib() {
         if (dcs.backgroundImage !== "none" || (W.rgb(dcs.backgroundColor)?.a > 0.5 && d.children.length === 0)) blocks.push(dr);
       }
       let cols = 1;
-      const flat = blocks.filter((r) => r.width < vw * 0.92 && r.width > 20 && r.height > 8).slice(0, 320);
+      const flat = blocks.filter((r) => r.width < vw * 0.92 && r.width > 20 && r.height > 8).slice(0, 220);
       for (const a of flat) {
         const row = flat.filter((b) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) >= Math.min(a.height, b.height) * 0.5).sort((x, y) => x.left - y.left);
         let n = 0, edge = -Infinity;
@@ -356,7 +356,7 @@ export function probeLib() {
         maxFont: rnd(maxFont, 1), chars,
         padTop: isFinite(firstTop) ? Math.max(0, Math.round(firstTop)) : null,
         padBottom: isFinite(lastBottom) ? Math.max(0, Math.round(secH - lastBottom)) : null,
-        headings: heads.slice(0, 4).map(({ el: _e, ...h }) => h),
+        headings: heads.slice(0, 3).map(({ el: _e, ...h }) => h),
         counts: {
           images: el.querySelectorAll("img,picture").length, videos: el.querySelectorAll("video").length,
           canvas: el.querySelectorAll("canvas").length, svg: el.querySelectorAll("svg").length,
@@ -566,7 +566,7 @@ export function probeLib() {
     }
     // prioridad: lo grande y lo tipográficamente dominante primero; después se reordena por posición
     const weight = (e) => (/^h[1-6]$/.test(e.k) ? 5e5 + (e.fs || 0) * 1000 : e.k === "button" ? 4e5 : 0) + e.w * e.h * (e.n || 1);
-    const kept = out.sort((p, q) => weight(q) - weight(p)).slice(0, 20).sort((p, q) => p.y - q.y || p.x - q.x);
+    const kept = out.sort((p, q) => weight(q) - weight(p)).slice(0, 14).sort((p, q) => p.y - q.y || p.x - q.x);
     // márgenes laterales del contenido (lo que no es a sangre)
     const inner = raw.filter((e) => e.w < 96 && e.x >= 0 && e.x + e.w <= 100.5);
     const left = inner.length ? Math.min(...inner.map((e) => e.x)) : null;
@@ -610,14 +610,14 @@ export function probeLib() {
     return {
       elements: kept,
       container: left === null ? null : { left: Math.round((left / 100) * vw), right: Math.round(((100 - right) / 100) * vw), widthPct: rnd(right - left, 1) },
-      containers: containers.slice(0, 12),
+      containers: containers.slice(0, 8),
     };
   };
 
   // Fuentes web que carga la página: de dónde vienen y con qué pesos.
   W.fontSources = () => {
     const links = [...document.querySelectorAll("link[href]")].map((l) => l.href)
-      .filter((h) => /fonts\.googleapis\.com|use\.typekit\.net|fonts\.bunny\.net|rsms\.me\/inter|fontshare\.com|fonts\.adobe\.com/.test(h)).slice(0, 10);
+      .filter((h) => /fonts\.googleapis\.com|use\.typekit\.net|fonts\.bunny\.net|rsms\.me\/inter|fontshare\.com|fonts\.adobe\.com/.test(h)).slice(0, 6);
     const faces = {};
     const notLoadedFaces = {};
     try {
@@ -639,8 +639,8 @@ export function probeLib() {
     const provider = links.some((h) => /googleapis/.test(h)) ? "Google Fonts" : links.some((h) => /typekit|adobe/.test(h)) ? "Adobe Fonts" : links.length ? hostOf(links[0]) : null;
     return {
       provider, links,
-      loaded: Object.values(faces).slice(0, 20).map((e) => ({ family: e.family, weights: [...e.weights].sort(), italic: e.italic })),
-      notLoaded: Object.values(notLoadedFaces).slice(0, 20).map((e) => ({ family: e.family, statuses: [...e.statuses] }))
+      loaded: Object.values(faces).slice(0, 12).map((e) => ({ family: e.family, weights: [...e.weights].sort(), italic: e.italic })),
+      notLoaded: Object.values(notLoadedFaces).slice(0, 12).map((e) => ({ family: e.family, statuses: [...e.statuses] }))
     };
   };
 
@@ -784,11 +784,11 @@ export function probeLib() {
         for (const r of rs || []) {
           if (r instanceof CSSMediaRule) {
             const cond = (r.conditionText || r.media?.mediaText || "").trim();
-            if (cond && bpInfo.media.length < 60 && !bpInfo.media.includes(cond)) bpInfo.media.push(cond.slice(0, 160));
+            if (cond && bpInfo.media.length < 40 && !bpInfo.media.includes(cond)) bpInfo.media.push(cond.slice(0, 160));
             walkBp(r.cssRules);
           } else if (window.CSSContainerRule && r instanceof CSSContainerRule) {
             const cond = (r.conditionText || "").trim();
-            if (cond && bpInfo.containers.length < 32 && !bpInfo.containers.includes(cond)) bpInfo.containers.push(cond.slice(0, 160));
+            if (cond && bpInfo.containers.length < 20 && !bpInfo.containers.includes(cond)) bpInfo.containers.push(cond.slice(0, 160));
           }
         }
       };
@@ -808,7 +808,7 @@ export function probeLib() {
       type: { roles: typeRoles, families: top(families, 5), sizes: top(sizes, 10).map((s) => ({ px: +s.value, share: s.share })).sort((a, b) => b.px - a.px), display, fluidScale },
       color: { pageBg: bodyBg, backgrounds: top(bgs, 6), texts: top(textColors, 6), accents: top(accents, 5) },
       effects: { ...fx, grainOverlay, cursorNone: hcs.cursor === "none" || bcs.cursor === "none", smoothScroll: libs.lenis || libs.locomotive || libs.scrollSmoother,
-        cssSmoothScroll: hcs.scrollBehavior === "smooth", radii: Object.entries(radii).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => ({ radius: k, count: n })) },
+        cssSmoothScroll: hcs.scrollBehavior === "smooth", radii: Object.entries(radii).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => ({ radius: k, count: n })) },
       libs,
       fluidScale,
       motionTokens: Object.entries(transitions).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => { const [d, e] = k.split("|"); return { duration: +d, easing: e, count: n }; }),

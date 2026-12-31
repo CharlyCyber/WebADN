@@ -80,54 +80,6 @@ export function summarizeRepeatability(first, second) {
   };
 }
 
-/**
- * Resume la variabilidad entre N mediciones seguidas de la misma URL
- * (N ≥ 2): combina las comparaciones consecutivas quedándose con el peor
- * delta por métrica y la unión de volátiles. Con 2 mediciones equivale a
- * summarizeRepeatability. La puntuación usa la misma fórmula.
- */
-export function summarizeRepeatabilityMulti(results = []) {
-  const list = (results || []).filter(Boolean);
-  if (list.length < 2) return null;
-  if (list.length === 2) return summarizeRepeatability(list[0], list[1]);
-
-  const byPath = new Map();
-  const volatilePaths = new Set();
-  const volatileSections = new Set();
-  let maxDeltaPct = 0;
-  let meanSum = 0;
-  for (let i = 0; i < list.length - 1; i++) {
-    const s = summarizeRepeatability(list[i], list[i + 1]);
-    for (const m of s.metrics) {
-      const prev = byPath.get(m.path);
-      if (!prev || m.deltaPct > prev.deltaPct) byPath.set(m.path, m);
-    }
-    maxDeltaPct = Math.max(maxDeltaPct, s.summary.maxDeltaPct);
-    meanSum += s.summary.meanDeltaPct;
-    s.summary.volatilePaths.forEach((p) => volatilePaths.add(p));
-    s.summary.volatileSections.forEach((x) => volatileSections.add(x));
-  }
-  const meanDeltaPct = Math.round((meanSum / (list.length - 1)) * 10) / 10;
-  const metrics = [...byPath.values()].sort((a, b) => b.deltaPct - a.deltaPct).slice(0, 60);
-  const sectionDeltas = metrics.filter((m) => /^sections\[\d+\]\.(height|hVh)$/.test(m.path)).map((m) => m.deltaPct);
-  const pageDelta = metrics.find((m) => m.path === "page.heightVh")?.deltaPct ?? 0;
-  const score = Math.max(0, Math.min(100, Math.round(100 - (maxDeltaPct * 1.5 + meanDeltaPct * 2))));
-  return {
-    score,
-    comparedAt: new Date().toISOString(),
-    measurements: list.length,
-    metrics,
-    summary: {
-      maxDeltaPct,
-      meanDeltaPct,
-      maxSectionHeightDeltaPct: sectionDeltas.length ? Math.max(...sectionDeltas) : 0,
-      maxPageHeightDeltaPct: pageDelta,
-      volatilePaths: [...volatilePaths],
-      volatileSections: [...volatileSections].sort((a, b) => a - b)
-    }
-  };
-}
-
 /** Fracción de tolerancia (0..0.3) a aplicar a alturas según el ruido medido. */
 export function heightToleranceFraction(noiseFloor) {
   const v = Number(noiseFloor?.summary?.maxSectionHeightDeltaPct);

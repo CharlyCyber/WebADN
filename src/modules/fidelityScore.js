@@ -38,30 +38,7 @@ export const EXTRACTION_COMPLETENESS_WEIGHTS = {
 
 export function computeExtractionCompletenessScore(evidence) {
   const { inspection, visualRhythm } = evidence;
-
-  // Evidencia de la huella de sonda (se calcula siempre: también en el
-  // camino sin inspección, para que el consumidor vea qué se midió).
-  const fp = evidence.fingerprint || null;
-  let fingerprintEvidence = null;
-  if (fp?.viewports) {
-    const vp = fp.viewports.desktop || Object.values(fp.viewports)[0] || {};
-    fingerprintEvidence = {
-      repeatability: fp.noiseFloor?.score ?? fp.repeatability ?? null,
-      loaderDetected: !!(vp.loadingScreens?.length),
-      webglDetected: !!(vp.glCapture?.shaders?.length),
-      canvasFrames: (vp.canvasFrames || []).length,
-      videoFrames: (vp.videoFrames || []).length,
-      breakpointsMeasured: Object.keys(fp.viewports).filter((n) => /^bp-/.test(n)).length
-    };
-  }
-  const fingerprintBonus = fingerprintEvidence ? [
-    fingerprintEvidence.repeatability !== null,
-    fingerprintEvidence.loaderDetected,
-    fingerprintEvidence.webglDetected,
-    fingerprintEvidence.breakpointsMeasured > 0
-  ].filter(Boolean).length : 0;
-
-  if (!inspection) return { overall: 0, label: "No data", missingEvidence: ["all modules"], fingerprintEvidence };
+  if (!inspection) return { overall: 0, label: "No data", missingEvidence: ["all modules"] };
 
   // FASE 1 del plan "Surgical Completa": la paleta a nivel pixel (colorQuantizer)
   // y la descripción visual multimodal (llmInterpreter) son los mayores saltos de
@@ -97,18 +74,13 @@ export function computeExtractionCompletenessScore(evidence) {
     }
   }
 
-  // La huella medida (repetibilidad, loader, WebGL, breakpoints reales)
-  // suma confianza acotada: +1 por capacidad, máx +4. Sin huella, sin cambio.
-  overall = Math.min(100, overall + fingerprintBonus);
-
   const label = getExtractionCoverageLabel(overall);
 
   return {
     overall,
     label,
     breakdown: scores,
-    missingEvidence: missing,
-    fingerprintEvidence
+    missingEvidence: missing
   };
 }
 
