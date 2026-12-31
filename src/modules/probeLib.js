@@ -619,29 +619,18 @@ export function probeLib() {
     const links = [...document.querySelectorAll("link[href]")].map((l) => l.href)
       .filter((h) => /fonts\.googleapis\.com|use\.typekit\.net|fonts\.bunny\.net|rsms\.me\/inter|fontshare\.com|fonts\.adobe\.com/.test(h)).slice(0, 6);
     const faces = {};
-    const notLoadedFaces = {};
     try {
       for (const f of document.fonts) {
+        if (f.status !== "loaded") continue;
         const fam = String(f.family).replace(/^["']|["']$/g, "");
-        if (f.status === "loaded") {
-          const e = (faces[fam] = faces[fam] || { family: fam, weights: new Set(), italic: false });
-          e.weights.add(String(f.weight));
-          if (f.style === "italic") e.italic = true;
-        } else {
-          // Declarada pero no cargada (unloaded/error/loading): la página
-          // puede estar cayendo a un fallback sin que se note en el CSS.
-          const e = (notLoadedFaces[fam] = notLoadedFaces[fam] || { family: fam, statuses: new Set() });
-          e.statuses.add(String(f.status));
-        }
+        const e = (faces[fam] = faces[fam] || { family: fam, weights: new Set(), italic: false });
+        e.weights.add(String(f.weight));
+        if (f.style === "italic") e.italic = true;
       }
     } catch { /* API no disponible */ }
     const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ""; } };
     const provider = links.some((h) => /googleapis/.test(h)) ? "Google Fonts" : links.some((h) => /typekit|adobe/.test(h)) ? "Adobe Fonts" : links.length ? hostOf(links[0]) : null;
-    return {
-      provider, links,
-      loaded: Object.values(faces).slice(0, 12).map((e) => ({ family: e.family, weights: [...e.weights].sort(), italic: e.italic })),
-      notLoaded: Object.values(notLoadedFaces).slice(0, 12).map((e) => ({ family: e.family, statuses: [...e.statuses] }))
-    };
+    return { provider, links, loaded: Object.values(faces).slice(0, 12).map((e) => ({ family: e.family, weights: [...e.weights].sort(), italic: e.italic })) };
   };
 
   W.describeStyle = () => {

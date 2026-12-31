@@ -250,20 +250,6 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, 
     for (const h of src.links || []) L.push(`- ${h}`);
     L.push("");
   }
-  if (src?.notLoaded?.length) {
-    L.push(`Familias declaradas pero NO cargadas por el navegador (la referencia puede estar cayendo a un fallback sin que se note en su CSS; no asumas que la familia nominal es la que se ve): ${src.notLoaded.map((f) => `${f.family} [${f.statuses.join(", ")}]`).join(" · ")}.`, "");
-  }
-  // Roles cuya familia no figura entre las cargadas medidas: avisar para
-  // que el build la cargue de verdad (solo con el conjunto cargado conocido).
-  if (src?.loaded?.length) {
-    const loadedSet = new Set(src.loaded.map((f) => String(f.family).toLowerCase()));
-    const GENERIC = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "-apple-system"]);
-    for (const [role, r] of Object.entries(d.type?.roles || {})) {
-      const fam = String(r?.family || "").replace(/^["']|["']$/g, "").split(",")[0].trim();
-      if (!fam || GENERIC.has(fam.toLowerCase()) || loadedSet.has(fam.toLowerCase())) continue;
-      L.push(`- Ojo tipográfico: el rol ${role} usa «${fam}», que no figura entre las fuentes cargadas medidas; carga esa familia exacta en el build o la mancha tipográfica diferirá de la referencia.`);
-    }
-  }
   // Tipografía fluida (clamp/vw/rem) para responsive total.
   const fluidRules = d.type?.fluidScale?.rules || d.fluidScale?.rules || [];
   if (fluidRules.length) {
@@ -340,7 +326,6 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, 
       } else {
         L.push(`  - Evidencia: detección por DOM (${c.evidence || "no verificada"}); implementar solo comportamiento respaldado por la referencia visual o prueba directa.`);
       }
-      if (c.shots?.before || c.shots?.after) L.push(`  - Capturas de estado: antes ${c.shots.before || "—"} · después ${c.shots.after || "—"} (en screenshots/; calca ambos estados desde ahí).`);
     }
     L.push("");
   }
@@ -374,12 +359,8 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, 
     L.push("Con `prefers-reduced-motion` el loader no debe bloquear: acorta u omite la animación pero mantén la salida hacia el contenido.", "");
   }
   // Escena WebGL/Juego: GLSL real compilado + frames del canvas + assets.
-  // El audio va en su propio inventario aunque no haya escena 3D.
-  const netEndpoints = fingerprint.network?.endpoints || d.network?.endpoints || [];
-  const audioAssets = netEndpoints.filter((e) => /\.(mp3|ogg|wav|m4a|aac|flac)([?#]|$)/i.test(e.endpoint || "")).slice(0, 12);
-  const isScene = !!(d.glCapture || d.canvasFrames?.length);
-  if (isScene || audioAssets.length) {
-    L.push(isScene ? "## WebGL / juego 3D (recrea la escena, no la foto)" : "## Audio del sitio", "");
+  if (d.glCapture || d.canvasFrames?.length) {
+    L.push("## WebGL / juego 3D (recrea la escena, no la foto)", "");
     const gl = d.glCapture;
     if (gl) {
       const bits = [];
@@ -395,14 +376,12 @@ export function composeKitPrompt({ fingerprint, niche, url, clientBrief = null, 
       const frames = d.canvasFrames.map((f) => f.diffFromPrev === null || f.diffFromPrev === undefined ? f.file : `${f.file} (similitud con el anterior: ${f.diffFromPrev})`);
       L.push(`- Secuencia temporal del canvas en \`screenshots/\` (frames cada ~800ms, con su similitud mutua): ${frames.join(", ")}. Estudia qué se mueve entre frames (agua, personaje, cámara, partículas) y reproduce ese movimiento idle; una similitud de 1 sería escena quieta.`);
     }
-    const worldAssets = netEndpoints.filter((e) => /\.(glb|gltf|fbx|obj|stl|png|jpe?g|webp)([?#]|$)/i.test(e.endpoint || "")).slice(0, 15);
-    if (worldAssets.length && isScene) {
-      L.push(`- Assets que la referencia carga para el mundo (modelos/texturas; recrea equivalentes, no copies los archivos): ${worldAssets.map((e) => `\`${e.endpoint}\` ×${e.count}`).join(", ")}.`);
+    const endpoints = fingerprint.network?.endpoints || d.network?.endpoints || [];
+    const worldAssets = endpoints.filter((e) => /\.(glb|gltf|fbx|obj|stl|png|jpe?g|webp|mp3|ogg|wav|m4a)([?#]|$)/i.test(e.endpoint || "")).slice(0, 15);
+    if (worldAssets.length) {
+      L.push(`- Assets que la referencia carga para el mundo (modelos/texturas/audio; recrea equivalentes, no copies los archivos): ${worldAssets.map((e) => `\`${e.endpoint}\` ×${e.count}`).join(", ")}.`);
     }
-    if (audioAssets.length) {
-      L.push(`- Audio que la referencia carga (música/efectos; recrea equivalentes con el mismo papel en la experiencia, no copies los archivos): ${audioAssets.map((e) => `\`${e.endpoint}\` ×${e.count}`).join(", ")}.`);
-    }
-    if (isScene) L.push("La lógica de juego (movimiento, colisiones, diálogos) no es medible desde el DOM: reconstrúyela solo en la medida que las capturas y el comportamiento visible la evidencien, sin inventar sistemas completos no observados.", "");
+    L.push("La lógica de juego (movimiento, colisiones, diálogos) no es medible desde el DOM: reconstrúyela solo en la medida que las capturas y el comportamiento visible la evidencien, sin inventar sistemas completos no observados.", "");
   }
   L.push("## Criterios de aceptación", "");
   L.push("- `webadn compare` ≥ 85 global y ninguna dimensión por debajo de 70.");
